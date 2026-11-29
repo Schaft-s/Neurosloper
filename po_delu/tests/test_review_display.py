@@ -2,7 +2,6 @@
 
 import io
 import unittest
-from unittest.mock import patch
 
 from docx import Document
 from fastapi.testclient import TestClient
@@ -225,42 +224,26 @@ class ReviewDisplayTests(unittest.TestCase):
             422,
         )
 
-    def test_saved_showcase_records_match_sources_and_publish_only_review_fields(self):
+    def test_showcase_examples_have_live_local_replacements(self):
         client = TestClient(app)
-        for name in ("etiketki.md", "fonoteka.html", "korobka.pptx"):
-            example = client.get("/examples/" + name).json()
-            record = example["saved_review"]
-            self.assertEqual(
-                set(record),
-                {"source_sha256", "date", "profile", "seen", "total", "search_errors", "cases", "edits"},
-            )
-            self.assertEqual(record["source_sha256"], example["revision"])
-            blocks = {b["id"]: b["text"] for b in example["blocks"]}
-            for c in record["cases"]:
-                self.assertEqual(set(c), {"block_id", "start", "end", "quote", "decision", "votes"})
-                self.assertIn(c["decision"], {"flag", "uncertain"})
-                self.assertEqual(c["quote"], blocks[c["block_id"]][c["start"] : c["end"]])
-                for vote in c["votes"]:
-                    self.assertLessEqual(
-                        set(vote), {"role", "family", "status", "decision", "reason", "evidence"}
-                    )
-                    if "evidence" in vote:
-                        ref = vote["evidence"]
-                        self.assertEqual(set(ref), {"block_id", "quote"})
-                        self.assertIn(ref["quote"], blocks[ref["block_id"]])
-            for edit in record["edits"]:
-                if edit["status"] == "verified_native":
-                    self.assertEqual(name, "etiketki.md")
-                    self.assertEqual(
-                        set(edit),
-                        {"status", "block_id", "before", "after", "model", "profile", "editorial_note"},
-                    )
-                    self.assertEqual(edit["before"], blocks[edit["block_id"]])
-                    self.assertNotEqual(edit["before"], edit["after"])
-                else:
-                    self.assertEqual(edit["status"], "refused")
-                    self.assertEqual(set(edit), {"status", "block_id", "reason"})
-        with patch("web.showcase_bytes", return_value="Новая редакция".encode()):
-            changed = client.get("/examples/etiketki.md").json()
-        self.assertIsNone(changed["saved_review"])
-        self.assertEqual(changed["blocks"][0]["text"], "Новая редакция")
+        cases = {
+            "etiketki.md": ("В связи с тем обстоятельством, что", "В связи с тем, что"),
+            "fonoteka.html": ("В течение периода времени", "В течение периода"),
+            "korobka.pptx": ("В связи с тем обстоятельством, что", "В связи с тем, что"),
+        }
+        for name, (before, after) in cases.items():
+            with self.subTest(name=name):
+                example = client.get("/examples/" + name).json()
+                self.assertNotIn("saved_review", example)
+                response = client.post("/review", data={
+                    "showcase": name, "showcase_revision": example["revision"],
+                    "analysis_mode": "local", "length": "short",
+                })
+                self.assertEqual(response.status_code, 200)
+                job = response.json()
+                finding, = job["findings"]
+                self.assertEqual(finding["quote"], before)
+                rewritten = client.post("/rewrite/" + job["token"], json={"ids": [finding["id"]]})
+                self.assertEqual(rewritten.status_code, 200)
+                change, = rewritten.json()["changes"]
+                self.assertEqual(change["diff"][0]["after"], after)

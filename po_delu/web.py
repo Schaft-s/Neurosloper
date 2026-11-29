@@ -14,13 +14,16 @@ from pptx import Presentation
 from pydantic import BaseModel, Field
 
 import preferences
+from document_preview import (
+    HTML_POLICY, SUPPORTED_TYPES, Preview, prepare as prepare_preview, raster_page,
+)
 from engine import analyze, finish
 from formats import LIMIT, load, render
 from report import diagnostic_report, marked_pages, review_view
 from personal_search import search as search_personal
 from policy import literal_terms
 from provider import digest
-from workspace import document_detector, propose
+from workspace import document_detector, model_review_unavailable, propose
 
 app = FastAPI(title="По делу")
 ROOT = Path(__file__).parent
@@ -32,6 +35,7 @@ SHOWCASE = {
 COOKIE = "po_delu_browser"
 gate = asyncio.Semaphore(2)
 showcase_render_lock = asyncio.Lock()
+preview_gate = asyncio.Semaphore(2)
 
 
 @dataclass
@@ -43,6 +47,16 @@ class Saved:
 
 
 jobs: dict[str, Saved] = {}
+
+
+@dataclass
+class SavedPreview:
+    owner: str
+    created: float
+    document: Preview
+
+
+previews: dict[str, SavedPreview] = {}
 
 
 @app.middleware("http")
@@ -62,9 +76,9 @@ async def browser_identity(request: Request, call_next):
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
-    response.headers["Content-Security-Policy"] = (
+    response.headers.setdefault("Content-Security-Policy", (
         "default-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
-    )
+    ))
     return response
 
 
@@ -85,6 +99,31 @@ def save(owner, job, data):
     token = secrets.token_urlsafe(32)
     jobs[token] = Saved(owner, now, job, data)
     return dict(job, token=token, review_view=review_view(job))
+
+
+def save_preview(owner, document):
+    size = len(document.data)
+    capacity = 8 * LIMIT
+    if size > capacity:
+        raise ValueError("Предпросмотр получился слишком большим.")
+    now = time.monotonic()
+    for key in list(previews):
+        if previews[key].created < now - 1800:
+            del previews[key]
+    used = sum(len(item.document.data) for item in previews.values())
+    while len(previews) >= 16 or used + size > capacity:
+        removed = previews.pop(next(iter(previews)))
+        used -= len(removed.document.data)
+    token = secrets.token_urlsafe(32)
+    previews[token] = SavedPreview(owner, now, document)
+    return dict(token=token, format=document.format, pages=document.pages)
+
+
+def fetch_preview(request, token):
+    item = previews.get(token)
+    if not item or item.owner != request.state.owner or item.created < time.monotonic() - 1800:
+        raise HTTPException(404, "Предпросмотр недоступен. Откройте документ ещё раз.")
+    return item.document
 
 
 class Selection(BaseModel):
@@ -126,24 +165,16 @@ def attachment(name, data):
 
 @app.get("/", response_class=HTMLResponse)
 async def home():
-    return (ROOT / "index.html").read_text()
+    page = (ROOT / "index.html").read_text(encoding="utf-8")
+    if model_review_unavailable() is None:
+        page = page.replace('data-models-available="false"', 'data-models-available="true"', 1)
+    return page
 
 
 def showcase_bytes(filename):
     if filename not in SHOWCASE:
         raise HTTPException(404, "Пример не найден.")
-    return (ROOT / "examples" / "showcase" / filename).read_bytes()
-
-
-def saved_showcase_review(filename, revision):
-    path = ROOT / "examples" / "showcase" / "reviews" / (Path(filename).stem + ".json")
-    try:
-        record = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if isinstance(record, dict) and record.get("source_sha256") == revision:
-        return record
-    return None
+    return (ROOT / "examples" / "demo" / filename).read_bytes()
 
 
 @app.get("/examples/{filename}")
@@ -155,7 +186,6 @@ async def showcase_preview(filename: str):
         "name": filename,
         "brief": SHOWCASE[filename],
         "revision": revision,
-        "saved_review": saved_showcase_review(filename, revision),
         "slides": len(Presentation(BytesIO(data)).slides) if filename.endswith(".pptx") else 0,
         "blocks": [
             {k: b[k] for k in ("id", "label", "text")} for b in blocks if b.get("editorial", True)
@@ -317,6 +347,69 @@ async def download(request: Request, token: str, selection: Selection):
     except Exception as e:
         raise error(e, "Не удалось собрать документ.") from e
     return attachment(name, data)
+
+
+@app.post("/document-preview")
+async def upload_preview(
+    request: Request,
+    file: UploadFile | None = File(None),
+    showcase: str = Form(""),
+    showcase_revision: str = Form(""),
+):
+    if showcase:
+        data, name = showcase_bytes(showcase), showcase
+        if showcase_revision and showcase_revision != digest(data):
+            raise HTTPException(409, "Пример обновился. Откройте его ещё раз.")
+    elif file:
+        name = Path(file.filename or "document").name
+        data = await file.read(LIMIT + 1)
+    else:
+        raise HTTPException(422, "Выберите документ.")
+    try:
+        async with preview_gate:
+            document = await asyncio.to_thread(prepare_preview, name, data)
+        return save_preview(request.state.owner, document)
+    except Exception as exc:
+        raise error(exc, "Не удалось открыть документ в исходном виде.") from exc
+
+
+@app.post("/document-preview/{job_token}")
+async def revised_preview(request: Request, job_token: str, selection: Selection):
+    saved = fetch_job(request, job_token)
+    if saved.job["ext"] not in SUPPORTED_TYPES:
+        raise HTTPException(422, "Предпросмотр доступен для Word, PDF, PowerPoint и HTML.")
+
+    def build():
+        if selection.ids:
+            name, data = finish(saved.job, saved.data, selection.ids)
+        else:
+            name, data = saved.job["name"], saved.data
+        return prepare_preview(name, data)
+
+    try:
+        async with preview_gate:
+            document = await asyncio.to_thread(build)
+        return save_preview(request.state.owner, document)
+    except Exception as exc:
+        raise error(exc, "Не удалось открыть документ в исходном виде.") from exc
+
+
+@app.get("/document-preview/{token}/pages/{page}")
+async def reviewed_page(request: Request, token: str, page: int):
+    document = fetch_preview(request, token)
+    if not 0 <= page < document.pages:
+        raise HTTPException(404, "Страница не найдена.")
+    async with preview_gate:
+        png = await asyncio.to_thread(raster_page, document.data, page)
+    return Response(png, media_type="image/png")
+
+
+@app.get("/document-preview/{token}/html")
+async def reviewed_html(request: Request, token: str):
+    document = fetch_preview(request, token)
+    if document.format != "html":
+        raise HTTPException(404, "HTML-предпросмотр не найден.")
+    return HTMLResponse(document.data, headers={"Content-Security-Policy": HTML_POLICY})
 
 
 @app.post("/preview/{token}/{page}")

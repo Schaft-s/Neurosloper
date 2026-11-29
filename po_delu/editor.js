@@ -2,8 +2,14 @@
 const $ = selector => document.querySelector(selector);
 const form = $("#form"), fields = form.elements, result = $("#result"), statusBox = $("#status");
 const reviewStatus = $("#review-status");
-let mode = "text", revision = 0, active = null, generation = false;
+const draftReview = $("#draft-review"), reviewActions = $("#review-actions");
+const documentView = $("#document-view"), documentSurface = $("#document-surface");
+const documentPages = $("#document-pages"), previewStatus = $("#document-preview-status");
+let mode = "text", revision = 0, active = null, diagnosis = null;
+let inlineEdits = [], approval = null, approvalRevision = 0;
 let exampleRequest = 0, openedExample = null, ownSettings = null, reviewTimer = null;
+let originalPreview = null, editedPreview = null, shownPreview = null;
+let showLayout = true, documentPage = 0, previewRevision = 0;
 
 function el(tag, value = "", cls = "") {
   const node = document.createElement(tag);
@@ -11,7 +17,6 @@ function el(tag, value = "", cls = "") {
   if (cls) node.className = cls;
   return node;
 }
-function section(title) { result.append(el("h2", title)); }
 function button(label, action, cls = "") {
   const node = el("button", label, cls);
   node.type = "button";
@@ -44,13 +49,24 @@ function download(blob, name) {
 }
 function reset() {
   revision++;
+  approvalRevision++;
   active = null;
-  generation = false;
+  diagnosis = null;
+  approval = null;
+  inlineEdits = [];
   clearInterval(reviewTimer);
   $("#review").disabled = false;
+  draftReview.replaceChildren();
+  draftReview.hidden = reviewActions.hidden = true;
+  $("#review-key").hidden = true;
+  $("#draft-state").hidden = true;
+  reviewActions.replaceChildren();
+  $("#text-pane").hidden = mode !== "text";
+  $("#edit-draft").hidden = true;
   result.replaceChildren();
   statusBox.textContent = "";
   reviewStatus.textContent = "";
+  syncDocumentView();
 }
 function selectMode(next) {
   reset();
@@ -60,7 +76,7 @@ function selectMode(next) {
     for (const name of ["context","source","terms"]) fields.namedItem(name).value = "";
     fields.namedItem("length").value = "short";
     openedExample = null;
-    $("#showcase-choice").value = "";
+    for (const option of $("#showcase-choice").children) option.setAttribute("aria-pressed", "false");
     $("#showcase-preview").hidden = true;
     $("#showcase-status").textContent = "";
   } else if (mode === "showcase" && next !== "showcase" && ownSettings) {
@@ -72,17 +88,16 @@ function selectMode(next) {
   fields.analysis_mode.value = "local";
   updateConsent();
   mode = next;
+  $("#example").hidden = mode !== "text";
   for (const id of ["text","file","showcase"]) {
     $("#" + id + "-pane").hidden = mode !== id;
     $("#tab-" + id).setAttribute("aria-pressed", String(mode === id));
   }
+  syncDocumentView();
 }
 function count() {
   const n = Array.from(fields.text.value).length;
   $("#count").textContent = n.toLocaleString("ru") + " " + ({one:"символ",few:"символа",many:"символов",other:"символа"})[new Intl.PluralRules("ru").select(n)];
-}
-function checked(kind) {
-  return Array.from(result.querySelectorAll("." + kind + ":checked"), node => node.value);
 }
 function selection(kind, id, title, allowed) {
   const label = el("label", "", "check"), input = el("input");
@@ -93,29 +108,48 @@ function selection(kind, id, title, allowed) {
   label.append(input, document.createTextNode(title));
   return label;
 }
-function contextLine(block, f) {
-  const chars = Array.from(block.text);
-  const p = el("p", "", "quote");
-  p.append(document.createTextNode(chars.slice(Math.max(0, f.start - 80), f.start).join("")),
-    el("mark", f.quote), document.createTextNode(chars.slice(f.end, f.end + 80).join("")));
-  return p;
+function markedText(container, text, anchors) {
+  const chars = Array.from(text);
+  const ranges = [];
+  for (const anchor of [...anchors].sort((a, b) => a.start - b.start)) {
+    const {start, end, quote} = anchor;
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 ||
+        end > chars.length || start >= end || chars.slice(start, end).join("") !== quote) continue;
+    const previous = ranges.at(-1);
+    if (previous && start < previous.end) previous.end = Math.max(previous.end, end);
+    else ranges.push({start, end});
+  }
+  let cursor = 0;
+  for (const {start, end} of ranges) {
+    container.append(chars.slice(cursor, start).join(""), el("mark", chars.slice(start, end).join("")));
+    cursor = end;
+  }
+  container.append(chars.slice(cursor).join(""));
 }
-function findingCard(job, f, personal, reviewCase) {
-  const b = job.blocks[Number(f.block_id)], card = el("article");
-  const allow = b.edit && (personal ? f.kind !== "exception" : reviewCase?.group === "flag");
-  card.append(selection("finding", f.id, b.label, allow), contextLine(b, f));
+function findingDetails(job, f, personal, reviewCase, notes) {
+  const b = job.blocks[Number(f.block_id)], card = el("details", "", "finding-note");
+  const summary = el("summary");
+  const caption = el("span", "", "finding-caption");
+  caption.append(el("small", b.label, "location"), el("span", "«" + f.quote + "»"));
+  summary.append(caption);
+  card.append(summary);
   if (personal) {
     card.append(el("strong", f.kind === "exception" ? "Оставлять эту фразу" : f.kind === "variant" ? "Похоже на личный пример: "+f.before+" → "+f.after : "Предпочитаю: " + f.after));
     if (f.rationale) card.append(el("p", f.rationale));
     if (f.note) card.append(el("p", f.note));
   } else {
-    if (reviewCase?.priority_reason) card.append(el("p", reviewCase.priority_reason));
-    if (reviewCase?.note) card.append(el("p", reviewCase.note, "hint"));
+    card.append(el("h3", "Почему отмечено", "note-label"));
     card.append(el("strong", f.pattern));
     if (f.effect && f.effect !== f.pattern) card.append(el("p", f.effect));
-    if (f.normal) card.append(el("p", f.normal, "hint"));
     if (reviewCase?.question) card.append(el("p", reviewCase.question));
-    if (reviewCase?.arbitration) card.append(el("p", reviewCase.arbitration));
+    if (f.normal || reviewCase?.priority_reason || reviewCase?.note || reviewCase?.arbitration) {
+      const reasons = el("details");
+      reasons.append(el("summary", "Контекст и решение проверки"));
+      for (const line of [f.normal, reviewCase?.priority_reason, reviewCase?.note, reviewCase?.arbitration]) {
+        if (line) reasons.append(el("p", line));
+      }
+      card.append(reasons);
+    }
     if (reviewCase?.material) {
       const material = el("details");
       material.append(el("summary", "Материал для проверяющих"));
@@ -138,6 +172,21 @@ function findingCard(job, f, personal, reviewCase) {
       }
       card.append(details);
     }
+  }
+  const edit = notes.edits.get(f.id);
+  const change = notes.changes.get(f.block_id);
+  const refusal = notes.refusals.get(f.block_id);
+  if (edit) {
+    const proposal = el("div", "", "proposal-note");
+    proposal.append(el("h3", "О предложенной замене", "note-label"),
+      el("p", edit.after || "Удалить выделенный фрагмент", "note-replacement"));
+    if (change?.reason) proposal.append(el("p", change.reason));
+    if (change?.verification?.reason) proposal.append(el("p", change.verification.reason, "hint"));
+    card.append(proposal);
+  } else if (refusal && (reviewCase?.group === "flag" || (personal && f.kind !== "exception")) && b.edit) {
+    const proposal = el("div", "", "proposal-note refused");
+    proposal.append(el("h3", "О предложенной замене", "note-label"), el("p", refusal.reason));
+    card.append(proposal);
   }
   if (!b.edit) card.append(el("p", "Доступно только для диагностики.", "hint"));
   return card;
@@ -162,80 +211,428 @@ function reports(job) {
   }));
   return bar;
 }
-function exportButton(job, mode, title, withChanges) {
-  return button(title, async () => {
-    const ids = withChanges ? checked("patch") : [];
-    const response = await jsonRequest("/export/"+job.token, {ids,mode});
-    const name = response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1];
-    download(await response.blob(), name || "edited"+job.ext);
-  }, withChanges && mode === "native" ? "primary" : "");
+async function exportDocument({job, ids}, mode, stillSelected) {
+  const response = await jsonRequest("/export/" + job.token, {ids, mode});
+  const name = response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1];
+  const blob = await response.blob();
+  if (stillSelected()) download(blob, name || "edited" + job.ext);
 }
-function preview(job) {
-  const card = el("article"), row = el("div", "", "actions"), label = el("label","Страница или слайд"), num = el("input"), img = el("img");
-  num.type = "number";
-  num.min = 1;
-  num.value = 1;
-  label.append(num);
-  card.append(label);
-  for (const [title, modified] of [["Посмотреть оригинал",false],["Посмотреть правки",true]]) {
-    row.append(button(title, async () => {
-      const response = await jsonRequest("/preview/"+job.token+"/"+(Number(num.value)-1), {ids:modified ? checked("patch") : []});
-      const url = URL.createObjectURL(await response.blob());
-      img.onload = () => URL.revokeObjectURL(url);
-      img.src = url;
-      img.alt = "Предпросмотр страницы "+num.value;
-    }));
-  }
-  card.append(row, img);
-  return card;
-}
-function diffLine(block, change, updated) {
-  const node = el(updated ? "ins" : "del");
-  if (!change.diff?.length) {
-    node.textContent = updated ? change.after : block.text;
-    return node;
-  }
-  const source = Array.from(block.text);
-  let cursor = 0;
-  for (const part of change.diff) {
-    node.append(document.createTextNode(source.slice(cursor,part.start).join("")));
-    node.append(el("mark", updated ? part.after : source.slice(part.start,part.end).join("")));
-    cursor = part.end;
-  }
-  node.append(document.createTextNode(source.slice(cursor).join("")));
-  if (!node.textContent) node.textContent = "(удалить фрагмент)";
-  return node;
-}
-function show(job, rewritten) {
-  generation = rewritten;
-  active = job;
-  result.replaceChildren();
-  statusBox.textContent = "";
-  const heading = el("h2", "Замечания");
-  heading.id = "review-results"; heading.tabIndex = -1;
-  const view = job.review_view, overview = el("div", "", "overview" + (view.incomplete ? " incomplete" : ""));
-  overview.append(el("strong", view.state), el("p", job.name + " · " + job.backend), el("p", view.coverage));
-  for (const line of [...view.channels, ...view.notes]) overview.append(el("small", line));
-  result.append(heading, overview);
-  result.append(reports(job));
-  const groups = Object.entries(view.titles).map(([group, title]) =>
-    ({group, title, cases: view.cases.filter(c => c.group === group)})).filter(g => g.cases.length);
-  if (groups.length > 1) {
-    const nav = el("nav", "", "result-links"); nav.setAttribute("aria-label", "Разделы замечаний");
-    for (const {group, title, cases} of groups) {
-      const link = el("a", title + " (" + cases.length + ")"); link.href = "#results-" + group; nav.append(link);
+function documentRequest() {
+  const file = mode === "file" ? fields.file.files[0] : null;
+  const example = mode === "showcase" ? openedExample : null;
+  const job = mode === "text" && active ? diagnosis || active : null;
+  const source = file || example || job;
+  if (!source || !/\.(docx|pdf|pptx|html?)$/i.test(source.name)) return null;
+  if (job) return {key:job, load:() => jsonRequest("/document-preview/" + job.token, {ids:[]})};
+  return {
+    key:source,
+    load:() => {
+      const payload = new FormData();
+      if (file) payload.set("file", file);
+      else {
+        payload.set("showcase", example.name);
+        payload.set("showcase_revision", example.revision);
+      }
+      return send("/document-preview", {method:"POST", body:payload});
     }
-    result.append(nav);
+  };
+}
+function syncDocumentView() {
+  const source = documentRequest();
+  if (source?.key !== originalPreview?.key) {
+    originalPreview = source;
+    editedPreview = null;
+    showLayout = !active;
+    documentPage = 0;
   }
-  for (const {group, title, cases} of groups) {
-    const h = el("h3", title + " (" + cases.length + ")"); h.id = "results-" + group; h.tabIndex = -1;
-    result.append(h);
-    for (const item of cases) result.append(findingCard(job, job[item.collection][item.index], false, item));
+  const layout = Boolean(originalPreview && showLayout);
+  documentView.hidden = !layout;
+  $("#document-switch").hidden = !originalPreview || !active;
+  $("#show-document").setAttribute("aria-pressed", String(layout));
+  $("#show-review-text").setAttribute("aria-pressed", String(!layout));
+  draftReview.hidden = layout || !active;
+  $("#review-key").hidden = layout || !active || $("#review-key").dataset.hasFindings !== "true";
+  if (!layout) {
+    if (shownPreview) {
+      shownPreview = null;
+      previewRevision++;
+      documentSurface.replaceChildren();
+    }
+    return;
   }
-  if (job.personal_matches?.length) {
-    section("Совпадения с личными правилами");
-    for (const f of job.personal_matches) result.append(findingCard(job, f, true));
-    if (job.personal_total > job.personal_matches.length) result.append(el("p","Показаны первые "+job.personal_matches.length+" совпадений из "+job.personal_total+"."));
+  if (approval && editedPreview?.key !== approval) {
+    const accepted = approval;
+    editedPreview = {
+      key:accepted,
+      load:() => jsonRequest("/document-preview/" + accepted.job.token, {ids:accepted.ids})
+    };
+  }
+  const version = approval ? editedPreview : originalPreview;
+  if (shownPreview !== version) displayDocument(version);
+}
+async function displayDocument(version) {
+  if (shownPreview !== version) documentPages.hidden = true;
+  shownPreview = version;
+  const seq = ++previewRevision;
+  const current = () => seq === previewRevision;
+  documentView.setAttribute("aria-busy", "true");
+  documentSurface.replaceChildren();
+  previewStatus.textContent = "Открываем документ…";
+  try {
+    version.ready ||= version.load().then(response => response.json());
+    const info = await version.ready;
+    if (!current()) return;
+    const base = "/document-preview/" + info.token;
+    if (info.format === "html") {
+      const frame = el("iframe");
+      frame.setAttribute("sandbox", "");
+      frame.title = "Предпросмотр HTML";
+      frame.onload = () => {
+        if (!current()) return;
+        documentView.setAttribute("aria-busy", "false");
+        previewStatus.textContent = "";
+      };
+      frame.src = base + "/html";
+      documentSurface.append(frame);
+    } else {
+      documentPage = Math.min(documentPage, info.pages - 1);
+      const label = (info.format === "slides" ? "Слайд " : "Страница ") + (documentPage + 1);
+      $("#document-page-number").textContent = label + " из " + info.pages;
+      $("#previous-page").disabled = documentPage === 0;
+      $("#next-page").disabled = documentPage + 1 === info.pages;
+      documentPages.hidden = false;
+      const image = el("img");
+      image.alt = label;
+      image.onload = () => {
+        if (!current()) return;
+        documentView.setAttribute("aria-busy", "false");
+        previewStatus.textContent = "";
+      };
+      image.onerror = () => {
+        if (!current()) return;
+        documentSurface.replaceChildren();
+        documentView.setAttribute("aria-busy", "false");
+        previewStatus.textContent = "Страница недоступна. Откройте документ ещё раз.";
+      };
+      image.src = base + "/pages/" + documentPage;
+      documentSurface.append(image);
+    }
+  } catch (error) {
+    if (!current()) return;
+    documentView.setAttribute("aria-busy", "false");
+    previewStatus.textContent = error.message + (active ? " Текст доступен во вкладке «Текст и правки»." : "");
+  }
+}
+$("#show-document").onclick = () => { showLayout = true; syncDocumentView(); };
+$("#show-review-text").onclick = () => { showLayout = false; syncDocumentView(); };
+$("#previous-page").onclick = () => { documentPage--; displayDocument(shownPreview); };
+$("#next-page").onclick = () => { documentPage++; displayDocument(shownPreview); };
+function confirmedFindings(job) {
+  return job.review_view.cases
+    .filter(item => item.group === "flag")
+    .map(item => job[item.collection][item.index]);
+}
+function chosenFindings(job) {
+  const personal = (job.personal_matches || []).filter(f => f.kind !== "exception");
+  const similar = fields.share_examples.checked ? job.personal_variants || [] : [];
+  const chosen = [];
+  const blocks = new Map();
+  for (const f of [...personal, ...confirmedFindings(job), ...similar]) {
+    if (!job.blocks[Number(f.block_id)]?.edit || chosen.length === 500) continue;
+    if (!blocks.has(f.block_id)) blocks.set(f.block_id, []);
+    const ranges = blocks.get(f.block_id);
+    if (ranges.some(r => r.start < f.end && f.start < r.end)) continue;
+    ranges.push(f);
+    chosen.push(f);
+  }
+  return chosen;
+}
+function requestReplacements(findings) {
+  return jsonRequest("/rewrite/" + diagnosis.token, {
+    ids:findings.map(f => f.id),
+    style:fields.style.value,
+    length:fields.namedItem("length").value,
+    precision:fields.precision.value,
+    terms:fields.terms.value.split(/\n/).map(s => s.trim()).filter(Boolean),
+    share_examples:fields.share_examples.checked
+  }).then(response => response.json());
+}
+function applyEdits(text, edits) {
+  const chars = Array.from(text);
+  let cursor = 0;
+  const pieces = [];
+  for (const {start, end, after} of edits) {
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < cursor ||
+        end < start || end > chars.length || typeof after !== "string") return null;
+    pieces.push(chars.slice(cursor, start).join(""), after);
+    cursor = end;
+  }
+  pieces.push(chars.slice(cursor).join(""));
+  return pieces.join("");
+}
+function proposalEdits(job, findings) {
+  const edits = [];
+  for (const change of job.changes) {
+    const block = job.blocks[Number(change.id)];
+    const selected = findings.filter(f => f.block_id === block.id);
+    if (!selected.length || block.text === change.after) continue;
+    const chars = Array.from(block.text);
+    const parts = change.diff || [];
+    const anchors = parts.map(part => selected.find(f => f.start === part.start && f.end === part.end));
+    if (parts.length && anchors.every(Boolean) && applyEdits(block.text, parts) === change.after) {
+      parts.forEach((part, index) => {
+        if (chars.slice(part.start, part.end).join("") !== part.after) {
+          edits.push({...part, blockId:block.id, findings:[anchors[index]], deferred:false});
+        }
+      });
+      continue;
+    }
+    // A verified whole-block change can cover several findings. Review it as one proposal.
+    const start = Math.min(...selected.map(f => f.start), ...parts.map(p => p.start));
+    const end = Math.max(...selected.map(f => f.end), ...parts.map(p => p.end));
+    const before = chars.slice(0, start).join("");
+    const after = chars.slice(end).join("");
+    const output = change.after;
+    if (output.startsWith(before) && output.endsWith(after) && before.length + after.length <= output.length) {
+      edits.push({start, end, after:output.slice(before.length, output.length - after.length),
+        blockId:block.id, findings:selected, deferred:false});
+    } else {
+      edits.push({start:0, end:chars.length, after:output,
+        blockId:block.id, findings:selected, deferred:false});
+    }
+  }
+  return edits;
+}
+function highlightRange(node, chars, start, end, findings) {
+  const anchors = [];
+  for (const f of findings) {
+    if (f.start >= end || f.end <= start || chars.slice(f.start, f.end).join("") !== f.quote) continue;
+    const a = Math.max(start, f.start), b = Math.min(end, f.end);
+    anchors.push({start:a - start, end:b - start, quote:chars.slice(a, b).join("")});
+  }
+  markedText(node, chars.slice(start, end).join(""), anchors);
+}
+function inlineProposal(edit, chars, findings) {
+  const pair = el("span", "", "inline-pair");
+  pair.dataset.blockId = edit.blockId;
+  const source = el("span", "", "inline-source");
+  source.tabIndex = 0;
+  const anchors = findings.filter(f => f.start < edit.end && f.end > edit.start);
+  highlightRange(source, chars, edit.start, edit.end, anchors);
+  const toolbar = el("span", "", "inline-toolbar");
+  const keep = el("button", "✓", "inline-option");
+  const undo = el("button", "↶", "inline-option");
+  for (const [control, label] of [[keep,"Оставить как есть"],[undo,"Вернуть предложенную правку"]]) {
+    control.type = "button";
+    control.setAttribute("aria-label", label);
+    control.dataset.tooltip = label;
+    toolbar.append(control);
+  }
+  const proposed = el("ins", "", "inline-proposal");
+  proposed.append(el("mark", edit.after || "Удалить фрагмент"));
+  function update() {
+    proposed.hidden = edit.deferred;
+    undo.disabled = !edit.deferred;
+    keep.disabled = edit.deferred;
+    pair.classList.toggle("deferred", edit.deferred);
+  }
+  function toggle(deferred) {
+    edit.deferred = deferred;
+    update();
+    invalidateApproval();
+    (deferred ? undo : keep).focus({preventScroll:true});
+  }
+  keep.onclick = () => toggle(true);
+  undo.onclick = () => toggle(false);
+  source.addEventListener("click", e => {
+    if (!toolbar.contains(e.target)) source.focus({preventScroll:true});
+  });
+  update();
+  source.append(toolbar);
+  pair.append(source, proposed);
+  return pair;
+}
+function renderDraft(job) {
+  draftReview.replaceChildren();
+  $("#text-pane").hidden = true;
+  $("#edit-draft").hidden = mode !== "text";
+  draftReview.hidden = false;
+  const applied = approval ? inlineEdits.filter(edit => !edit.deferred && approval.ids.includes(edit.blockId)) : null;
+  const draftState = $("#draft-state");
+  draftState.hidden = false;
+  draftState.textContent = applied ? "Правки применены" : "Проверка текста";
+  draftState.classList.toggle("is-applied", Boolean(applied));
+  const flags = [...confirmedFindings(job), ...(job.personal_matches || []).filter(f => f.kind !== "exception"),
+    ...inlineEdits.flatMap(edit => edit.findings)];
+  const count = new Set(flags.map(f => [f.block_id, f.start, f.end].join("/"))).size;
+  $("#review-key").dataset.hasFindings = String(Boolean(count));
+  $(".key-original").hidden = Boolean(applied);
+  $(".key-proposed").hidden = !inlineEdits.length;
+  $(".key-proposed").textContent = applied ? "Принятая замена" : "Предложение";
+  const quantity = applied ? applied.length : count;
+  $("#document-count").hidden = !quantity;
+  $("#document-count").textContent = quantity;
+  const word = applied ? {one:"правка",few:"правки",many:"правок",other:"правок"} :
+    {one:"замечание",few:"замечания",many:"замечаний",other:"замечаний"};
+  $("#review-count").textContent = quantity + " " + word[new Intl.PluralRules("ru").select(quantity)];
+  const rawLines = mode === "text" && [".txt",".md"].includes(job.ext)
+    ? fields.text.value.split(/\r\n|\n|\r/) : null;
+  let previousLine = -1;
+  for (const block of job.blocks) {
+    const line = el("div", "", "document-block");
+    const paragraph = el("p", block.prefix || "");
+    const chars = Array.from(block.text);
+    const findings = applied ? [] : flags.filter(f => f.block_id === block.id);
+    let cursor = 0;
+    for (const edit of (applied || inlineEdits).filter(e => e.blockId === block.id)) {
+      highlightRange(paragraph, chars, cursor, edit.start, findings);
+      if (!applied) paragraph.append(inlineProposal(edit, chars, findings));
+      else if (edit.after) paragraph.append(el("mark", edit.after, "applied-edit"));
+      cursor = edit.end;
+    }
+    highlightRange(paragraph, chars, cursor, chars.length, findings);
+    if (rawLines && Number.isInteger(block.line)) {
+      for (const blank of rawLines.slice(previousLine + 1, Math.max(previousLine + 1, block.line))) {
+        draftReview.append(el("p", blank || "\u00a0", "draft-line"));
+      }
+      line.classList.add("draft-line");
+      previousLine = block.line;
+    }
+    line.append(paragraph);
+    draftReview.append(line);
+  }
+  if (rawLines) {
+    for (const last of rawLines.slice(previousLine + 1)) draftReview.append(el("p", last || "\u00a0", "draft-line"));
+  }
+}
+function renderVersion() {
+  const scrollTop = draftReview.scrollTop;
+  renderDraft(active);
+  syncDocumentView();
+  draftReview.scrollTop = scrollTop;
+}
+function selectedVersion() {
+  const wanted = inlineEdits.filter(edit => !edit.deferred);
+  const ids = new Set(wanted.map(edit => edit.blockId));
+  if (inlineEdits.some(edit => edit.deferred && ids.has(edit.blockId))) return null;
+  return {job:active, ids:[...ids]};
+}
+function updateApproval() {
+  const agree = $("#accept-edits"), save = $("#save-draft");
+  if (!agree || !save) return;
+  const count = inlineEdits.filter(edit => !edit.deferred).length;
+  agree.disabled = !count;
+  save.disabled = Boolean(count && !approval) || save.dataset.busy === "true";
+  for (const option of result.querySelectorAll(".accepted-export")) option.disabled = !approval;
+}
+function invalidateApproval() {
+  approvalRevision++;
+  approval = null;
+  const agree = $("#accept-edits");
+  if (agree) agree.checked = false;
+  statusBox.textContent = "";
+  updateApproval();
+}
+async function confirmEdits(agree) {
+  const seq = ++approvalRevision;
+  approval = null;
+  updateApproval();
+  if (!agree.checked) {
+    statusBox.textContent = "";
+    renderVersion();
+    return;
+  }
+  const selected = selectedVersion();
+  if (selected) {
+    approval = selected;
+    statusBox.textContent = "";
+    renderVersion();
+    updateApproval();
+    return;
+  }
+  // Export accepts verified block IDs. A partial block needs its own verified proposal.
+  statusBox.textContent = "Проверяем оставшиеся правки в абзаце…";
+  try {
+    const wanted = inlineEdits.filter(edit => !edit.deferred);
+    const findings = wanted.flatMap(edit => edit.findings);
+    const job = await requestReplacements(findings);
+    if (seq !== approvalRevision) return;
+    const ids = [...new Set(wanted.map(edit => edit.blockId))];
+    const actual = new Map(job.changes.map(change => [change.id, change.after]));
+    if (actual.size !== ids.length || ids.some(id => actual.get(id) !== applyEdits(
+      job.blocks[Number(id)].text, wanted.filter(edit => edit.blockId === id)
+    ))) throw Error("Оставшиеся правки в этом абзаце не удалось подтвердить в показанном виде.");
+    approval = {job, ids};
+    statusBox.textContent = "";
+    renderVersion();
+  } catch (error) {
+    if (seq !== approvalRevision) return;
+    agree.checked = false;
+    statusBox.textContent = error.message;
+  }
+  updateApproval();
+}
+function showActions(job) {
+  reviewActions.replaceChildren();
+  reviewActions.hidden = false;
+  const choice = selection("accept-edits", "", "Принять правки", true);
+  const agree = choice.querySelector("input");
+  agree.id = "accept-edits";
+  agree.onchange = () => confirmEdits(agree);
+  const save = el("button", mode === "text" ? "Скачать текст" : "Скачать файл", "primary");
+  save.type = "button";
+  save.id = "save-draft";
+  save.onclick = async () => {
+    const chosen = approval || selectedVersion();
+    if (!chosen || (chosen.ids.length && !approval)) return;
+    const seq = approvalRevision;
+    save.dataset.busy = "true";
+    updateApproval();
+    try {
+      await exportDocument(chosen, "native", () => seq === approvalRevision && active === job);
+    } catch (error) {
+      if (seq === approvalRevision && active === job) statusBox.textContent = error.message;
+    } finally {
+      delete save.dataset.busy;
+      updateApproval();
+    }
+  };
+  if (inlineEdits.length) reviewActions.append(choice);
+  reviewActions.append(save);
+  updateApproval();
+}
+function showDetails(job) {
+  result.replaceChildren();
+  const view = job.review_view;
+  const notes = {
+    edits:new Map(inlineEdits.flatMap(edit => edit.findings.map(f => [f.id, edit]))),
+    changes:new Map(job.changes.map(change => [change.id, change])),
+    refusals:new Map((job.refusals || []).map(refusal => [refusal.block_id, refusal]))
+  };
+  const reviewDetails = el("details", "", "result-details review-details");
+  const title = job.detector === "offline" ? "Замечания локальных правил" : "Замечания";
+  reviewDetails.append(el("summary", title));
+  reviewDetails.append(el("p", view.state + " · " + view.coverage, "hint"));
+  for (const line of [...view.channels, ...view.notes]) reviewDetails.append(el("p", line, "hint"));
+  for (const [group, label] of Object.entries(view.titles)) {
+    const cases = view.cases
+      .filter(item => item.group === group)
+      .map(item => ({item, finding:job[item.collection][item.index]}))
+      .sort((a,b) => Number(a.finding.block_id) - Number(b.finding.block_id) || a.finding.start - b.finding.start);
+    if (!cases.length) continue;
+    const groupNode = group === "flag" ? reviewDetails : el("details", "", "finding-group");
+    if (group !== "flag") {
+      groupNode.append(el("summary", label + " (" + cases.length + ")"));
+      reviewDetails.append(groupNode);
+    }
+    for (const {item, finding} of cases) groupNode.append(findingDetails(job, finding, false, item, notes));
+  }
+  const personal = [...(job.personal_matches || []), ...(job.personal_variants || [])];
+  if (personal.length) {
+    const details = el("details", "", "finding-group");
+    details.append(el("summary", "Совпадения с личными правилами"));
+    for (const f of personal) details.append(findingDetails(job, f, true, null, notes));
+    reviewDetails.append(details);
   }
   if (job.personal_example_count && job.detector !== "offline") {
     const agreement = selection("personal-consent", "", "Разрешаю передать модели этот черновик и мои личные примеры для поиска похожих фраз.", true);
@@ -243,167 +640,109 @@ function show(job, rewritten) {
     const search = button("Найти похожие фразы", async () => {
       if (!consent.checked) return;
       const seq = ++revision;
-      statusBox.textContent = "Модель сопоставляет черновик с личными примерами…";
-      const updated = await (await jsonRequest("/personal-check/"+job.token,{share_examples:consent.checked})).json();
-      if (seq === revision) show(updated,rewritten);
+      statusBox.textContent = "Ищем похожие фразы…";
+      const updated = await (await jsonRequest("/personal-check/" + diagnosis.token,{share_examples:true})).json();
+      if (seq === revision) {
+        diagnosis = updated;
+        await prepareReplacements(updated, seq);
+      }
     });
     search.disabled = true;
     consent.onchange = () => { search.disabled = !consent.checked; };
-    result.append(agreement, search);
+    reviewDetails.append(agreement, search);
   }
-  if (job.personal_search) {
-    result.append(el("h3","Смысловые совпадения с личными примерами"));
-    const scan = job.personal_search;
-    result.append(el("p","Найдено: "+job.personal_variants.length+". Запросов: "+scan.calls+" из "+scan.planned+". Ошибок: "+scan.errors+"."));
-    for (const f of job.personal_variants) result.append(findingCard(job,f,true));
+  result.append(reviewDetails);
+
+  const files = el("details", "", "result-details");
+  const downloads = el("div", "", "actions");
+  downloads.append(button("Скачать исходный файл", () => exportDocument(
+    {job, ids:[]}, "native", () => active === job
+  )));
+  if (job.ext !== ".txt") {
+    downloads.append(button("Скачать чистый текст", () => {
+      const chosen = approval;
+      return exportDocument(chosen || {job, ids:[]}, "text", () => active === job && approval === chosen);
+    }));
   }
-  if (result.querySelector(".finding:not(:disabled)")) {
-    const go = button("Предложить замены для выбранных", async () => {
-      const seq = ++revision;
-      statusBox.textContent = "Подбираем и проверяем замены…";
-      const response = await jsonRequest("/rewrite/"+job.token, {ids:checked("finding"), style:fields.style.value,
-        length:fields.namedItem("length").value, precision:fields.precision.value,
-        terms:fields.terms.value.split(/\n/).map(s=>s.trim()).filter(Boolean), share_examples:fields.share_examples.checked});
-      const updated = await response.json();
-      if (seq === revision) { show(updated, true); $("#changes").focus(); }
-    }, "primary");
-    go.disabled = true;
-    for (const n of result.querySelectorAll(".finding")) n.onchange = () => {go.disabled = !checked("finding").length;};
-    result.append(go);
+  if (job.ext === ".pdf" && inlineEdits.length) {
+    downloads.append(button("PDF с комментариями к заменам", () => {
+      const chosen = approval;
+      if (chosen) return exportDocument(chosen, "annotate", () => approval === chosen);
+    }, "accepted-export"));
   }
-  if (rewritten) {
-    const h = el("h2", "Предлагаемые замены"); h.id = "changes"; h.tabIndex = -1; result.append(h);
-    if (job.rewrite_summary) result.append(el("p", job.rewrite_summary));
-    if (!job.changes.length) result.append(el("p", "Подходящей замены нет."));
-    for (const f of job.refusals || []) result.append(el("p", (job.blocks[Number(f.block_id)]?.label || "Фрагмент") + " · " + f.reason));
-    for (const c of job.changes) {
-      const b = job.blocks[Number(c.id)], card = el("article");
-      card.append(el("strong", b.label), el("p","Было","diff-label"), diffLine(b,c,false), el("p","Стало","diff-label"),
-        diffLine(b,c,true), el("p", c.reason), el("small", c.personal ? "Личный выбор. Независимая смысловая оценка этой пары отсутствует." : (c.verification?.reason || "")), selection("patch",c.id,"Принять эту замену",true));
-      result.append(card);
-    }
-    const bar = el("div","","actions");
-    if (job.changes.length) bar.append(exportButton(job,"native","Скачать с выбранными правками",true));
-    bar.append(exportButton(job,"text","Скачать чистый текст",true));
-    if (job.ext === ".pdf") bar.append(exportButton(job,"annotate","PDF с комментариями к заменам",true));
-    result.append(bar);
-  } else {
-    const bar = el("div","","actions");
-    bar.append(exportButton(job,"native","Скачать исходный файл",false), exportButton(job,"text","Скачать чистый текст",false));
-    result.append(bar);
-  }
-  if ([".pdf",".pptx"].includes(job.ext)) result.append(preview(job));
-  const trace = el("details");
-  trace.append(el("summary","Ход проверки"),el("pre",JSON.stringify({consensus:job.consensus,stages:job.stages,trace:job.trace},null,2)));
+  files.append(el("summary", "Исходный файл и отчёты"), downloads, reports(job));
+  result.append(files);
+  const trace = el("details", "", "result-details");
+  trace.append(el("summary","Ход проверки"), el("pre", JSON.stringify({consensus:job.consensus,stages:job.stages,trace:job.trace},null,2)));
   result.append(trace);
+}
+function show(job, findings = []) {
+  active = job;
+  inlineEdits = proposalEdits(job, findings);
+  invalidateApproval();
+  renderVersion();
+  showDetails(job);
+  showActions(job);
+}
+async function prepareReplacements(job, seq) {
+  show(job);
+  const findings = chosenFindings(job);
+  if (!findings.length) {
+    statusBox.textContent = job.review_view.state;
+    return;
+  }
+  statusBox.textContent = "Подбираем и проверяем замены…";
+  try {
+    const updated = await requestReplacements(findings);
+    if (seq !== revision) return;
+    show(updated, findings);
+    if (!inlineEdits.length) statusBox.textContent = "Подходящих замен нет. Причины — в замечаниях.";
+  } catch (error) {
+    if (seq === revision) statusBox.textContent = error.message;
+  }
 }
 for (const id of ["text","file","showcase"]) {
   $("#tab-" + id).onclick = () => { if (mode !== id) selectMode(id); };
 }
-function showExampleSlide() {
-  const page = Number($("#showcase-page").value), seq = exampleRequest;
-  const img = el("img");
-  img.id = "showcase-image"; img.alt = "Слайд " + (page + 1); img.hidden = true;
-  $("#showcase-image").replaceWith(img);
-  $("#slide-status").textContent = "Открываем слайд…";
-  img.onload = () => {
-    if (seq !== exampleRequest || !img.isConnected) return;
-    img.hidden = false;
-    $("#slide-status").textContent = "";
-  };
-  img.onerror = () => {
-    if (seq !== exampleRequest || !img.isConnected) return;
-    $("#slide-status").textContent = "Предпросмотр слайда недоступен. Текст приведён ниже.";
-    $("#showcase-preview details").open = true;
-  };
-  img.src = "/examples/" + encodeURIComponent(openedExample.name) + "/slides/" + page;
-}
-$("#showcase-page").onchange = showExampleSlide;
-const savedDialog = $("#saved-showcase");
-$("#close-saved").onclick = () => savedDialog.close();
-savedDialog.onclose = () => $("#saved-content").replaceChildren();
-$("#open-saved").onclick = () => {
-  const example = openedExample, record = example?.saved_review;
-  if (!record || record.source_sha256 !== example.revision) return;
-  const blocks = new Map(example.blocks.map(b => [b.id, b]));
-  const content = $("#saved-content");
-  content.replaceChildren();
-  const date = record.date.split("-").reverse().join(".");
-  content.append(el("p", example.name + " · " + date + " · Профиль " + record.profile));
-  const coverage = "Проверено блоков: " + record.seen + " из " + record.total + ".";
-  content.append(el("p", coverage + (record.search_errors ? " Сбоев поиска или привязки: " + record.search_errors + "." : ""), "hint"));
-  const decisions = {flag:"Есть замечание", keep:"Оставить", uncertain:"Решение открыто"};
-  for (const item of record.cases) {
-    const b = blocks.get(item.block_id), card = el("article");
-    card.append(el("h3", item.decision === "flag" ? "Подтверждённое замечание" : "Спорный фрагмент"),
-      el("small", b.label), contextLine(b, item));
-    const supporting = item.votes.find(v => v.status === "ok" && v.decision === item.decision);
-    if (supporting) card.append(el("p", supporting.reason));
-    else if (item.decision === "uncertain") card.append(el("p", "Голоса проверяющих не дали общего решения."));
-    const details = el("details"); details.append(el("summary", "Голоса проверяющих (" + item.votes.length + ")"));
-    for (const vote of item.votes) {
-      const ballot = el("div", "", "ballot");
-      const role = vote.role === "arbiter" ? "Арбитр" : "Проверяющий";
-      ballot.append(el("strong", role + " · " + vote.family + " · " + (decisions[vote.decision] || "Оценка недоступна")));
-      if (vote.reason) ballot.append(el("p", vote.reason));
-      if (vote.evidence) ballot.append(el("small", blocks.get(vote.evidence.block_id).label + " · «" + vote.evidence.quote.trim() + "»"));
-      details.append(ballot);
-    }
-    card.append(details); content.append(card);
-  }
-  for (const edit of record.edits) {
-    const card = el("article");
-    if (edit.status === "refused") {
-      card.append(el("h3", "Замена отклонена проверкой"), el("small", blocks.get(edit.block_id).label), el("p", edit.reason));
-    } else if (edit.status === "verified_native") {
-      card.append(el("h3", "Отдельный прогон правки"), el("small", blocks.get(edit.block_id).label + " · " + edit.model + " · " + edit.profile),
-        el("p", "Исходный абзац", "diff-label"), el("del", edit.before), el("p", "Вариант модели", "diff-label"), el("ins", edit.after),
-        el("p", edit.editorial_note || "Сформированный файл повторно открыт и проверен."));
-    }
-    content.append(card);
-  }
-  savedDialog.showModal(); savedDialog.scrollTop = 0; $("#saved-title").focus();
-};
-$("#showcase-choice").onchange = async e => {
+async function openExample(option) {
   reset();
-  const seq = ++exampleRequest, name = e.target.value;
+  const seq = ++exampleRequest, name = option.dataset.example;
   openedExample = null;
+  syncDocumentView();
+  for (const entry of $("#showcase-choice").children) entry.setAttribute("aria-pressed", String(entry === option));
   $("#showcase-preview").hidden = true;
-  $("#showcase-status").textContent = name ? "Открываем документ…" : "";
+  $("#showcase-status").textContent = "Открываем документ…";
   fields.context.value = fields.source.value = fields.terms.value = "";
   fields.share_document.checked = fields.share_examples.checked = false;
-  fields.analysis_mode.value = "local"; updateConsent();
+  fields.analysis_mode.value = "local";
+  updateConsent();
   fields.namedItem("length").value = name.endsWith(".pptx") ? "fit" : "short";
-  if (!name) return;
   try {
     const url = "/examples/" + encodeURIComponent(name);
     const example = await (await send(url)).json();
     if (seq !== exampleRequest) return;
-    const blocks = $("#showcase-blocks"); blocks.replaceChildren();
-    for (const b of example.blocks) blocks.append(el("small", b.label), el("p", b.text));
+    openedExample = example;
     fields.context.value = example.brief;
-    fields.share_document.checked = fields.share_examples.checked = false;
-    $("#showcase-name").textContent = example.name;
     $("#showcase-download").href = url + "/download";
-    $("#open-saved").hidden = !example.saved_review || example.saved_review.source_sha256 !== example.revision;
-    $("#showcase-slides").hidden = !example.slides;
-    $("#showcase-preview details").open = !example.slides;
     $("#showcase-preview").hidden = false;
     $("#showcase-status").textContent = "";
-    openedExample = example;
-    if (example.slides) {
-      const pages = $("#showcase-page"); pages.replaceChildren();
-      for (let i = 0; i < example.slides; i++) pages.add(new Option((i + 1) + " из " + example.slides, i));
-      showExampleSlide();
-    }
+    syncDocumentView();
   } catch (error) {
     if (seq === exampleRequest) $("#showcase-status").textContent = error.message;
   }
-};
+}
+for (const option of $("#showcase-choice").children) option.onclick = () => openExample(option);
 function updateConsent() {
-  const models = !$("#consent-panel").disabled && fields.analysis_mode.value === "models";
-  $("#local-description").hidden = models;
+  const configured = document.body.dataset.modelsAvailable === "true";
+  $("#mode-models").disabled = !configured;
+  if (!configured) fields.analysis_mode.value = "local";
+  const models = configured && fields.analysis_mode.value === "models";
+  $("#model-availability").hidden = configured;
   $("#document-agreement").hidden = !models;
+  $("#share-examples-setting").hidden = !models;
+  $("#audience-help").textContent = models
+    ? "Подскажите модели, кто читает текст и что ему нужно понять или сделать."
+    : "Аудитория и задача помогают модели учесть контекст. Для локальной проверки поле можно оставить пустым.";
   fields.share_document.required = models;
   if (!models) fields.share_document.checked = false;
 }
@@ -415,12 +754,9 @@ form.oninput = e => {
     fields.share_examples.checked = false;
     updateConsent();
   }
-  if (["style","length","precision","terms","share_examples"].includes(e.target.name)) {
-    if (active) {
-      revision++;
-      if (generation) show({...active,changes:[]},false);
-    }
-  } else reset();
+  const changedSettings = active && ["style","length","precision","terms","share_examples"].includes(e.target.name);
+  reset();
+  if (changedSettings) reviewStatus.textContent = "Настройки изменились. Запустите проверку ещё раз.";
   if (e.target === fields.text) count();
 };
 fields.file.onchange = () => {
@@ -433,6 +769,26 @@ $("#example").onclick = () => {
   fields.text.value = "В рамках мероприятия будет осуществляться проведение демонстрации станка.";
   count(); fields.text.focus();
 };
+$("#edit-draft").onclick = async () => {
+  const button = $("#edit-draft");
+  const accepted = approval;
+  button.disabled = true;
+  try {
+    if (accepted) {
+      const result = await jsonRequest("/export/" + accepted.job.token, {ids:accepted.ids, mode:"native"});
+      const value = await result.text();
+      if (approval !== accepted) return;
+      fields.text.value = value;
+    }
+    reset();
+    count();
+    fields.text.focus();
+  } catch (error) {
+    if (approval === accepted) statusBox.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
 form.onsubmit = async e => {
   e.preventDefault();
   if ($("#review").disabled) return;
@@ -440,7 +796,7 @@ form.onsubmit = async e => {
   const seq = revision, payload = new FormData(form);
   if (mode === "file" && !fields.file.files.length) {reviewStatus.textContent = "Выберите файл."; fields.file.focus(); return;}
   if (mode === "text" && !fields.text.value.trim()) {reviewStatus.textContent = "Введите текст черновика."; fields.text.focus(); return;}
-  if (mode === "showcase" && !openedExample) {reviewStatus.textContent = "Откройте пример для проверки."; $("#showcase-choice").focus(); return;}
+  if (mode === "showcase" && !openedExample) {reviewStatus.textContent = "Откройте пример для проверки."; $("#showcase-choice button").focus(); return;}
   if (mode !== "file") payload.delete("file");
   if (mode !== "text") payload.delete("text");
   if (mode === "showcase") {
@@ -457,10 +813,14 @@ form.onsubmit = async e => {
   try {
     const job = await (await send("/review",{method:"POST",body:payload})).json();
     if (seq === revision) {
+      clearInterval(reviewTimer);
       reviewStatus.textContent = "";
-      show(job,false);
-      $("#review-results").focus({preventScroll:true});
-      $("#review-results").scrollIntoView({block:"start"});
+      diagnosis = job;
+      showLayout = false;
+      const preparation = prepareReplacements(job, seq);
+      draftReview.focus({preventScroll:true});
+      draftReview.scrollIntoView({block:"nearest"});
+      await preparation;
     }
   } catch (error) {if (seq === revision) reviewStatus.textContent = error.message;}
   finally {if (seq === revision) {clearInterval(reviewTimer); $("#review").disabled = false;}}

@@ -17,6 +17,14 @@ def document_consent_required():
     return os.getenv("PO_DELU_REQUIRE_MODEL_CONSENT", "").lower() in {"1", "true", "yes", "on"}
 
 
+def model_review_unavailable():
+    if not Endpoint.role().configured:
+        return "Модельный сервис не настроен. Доступна локальная проверка."
+    if os.getenv("EDITOR_DETECTOR") == "offline":
+        return "На этом сервере включена только локальная проверка."
+    return None
+
+
 def document_detector(mode, consent):
     """Bind the detector choice to this immutable document, used later by rewrite/fidelity."""
     if mode == "local" or (not mode and document_consent_required()):
@@ -26,10 +34,8 @@ def document_detector(mode, consent):
             raise ValueError(
                 "Подтвердите передачу текста этого черновика и требований настроенным моделям."
             )
-        if not Endpoint.role().configured:
-            raise ValueError("Модельный сервис не настроен. Доступна локальная проверка.")
-        if os.getenv("EDITOR_DETECTOR") == "offline":
-            raise ValueError("На этом сервере включена только локальная проверка.")
+        if reason := model_review_unavailable():
+            raise ValueError(reason)
     elif mode:
         raise ValueError("Неизвестный режим проверки документа.")
     return None

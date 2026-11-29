@@ -37,6 +37,28 @@ class Workspace(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
+    def test_html_preview_preserves_style_and_is_scoped_to_uploader(self):
+        client = TestClient(app)
+        raw = (
+            '<style>p { color: blue }</style><script>console.log("preview")</script>'
+            '<p onclick="return false">Пример</p><a href="https://assets.invalid">Ссылка</a>'
+            '<img src="https://assets.invalid/preview.png">'
+        ).encode()
+        response = client.post("/document-preview", files={"file": ("draft.html", raw)})
+        self.assertEqual(response.status_code, 200)
+        descriptor = response.json()
+        self.assertEqual(descriptor["format"], "html")
+        url = f'/document-preview/{descriptor["token"]}/html'
+        preview = client.get(url)
+        self.assertEqual(preview.status_code, 200)
+        self.assertIn("sandbox", preview.headers["Content-Security-Policy"])
+        self.assertIn("default-src 'none'", preview.headers["Content-Security-Policy"])
+        self.assertIn("<style>p { color: blue }</style>", preview.text)
+        self.assertIn("<p>Пример</p>", preview.text)
+        for part in ("<script", "onclick=", "https://assets.invalid"):
+            self.assertNotIn(part, preview.text)
+        self.assertEqual(TestClient(app).get(url).status_code, 404)
+
     def test_html_passive_and_byte_preserving(self):
         source = """<!DOCTYPE html>\r
 <html lang='ru'><head><title>не читать</title></head><body><!-- заметка -->
@@ -223,12 +245,13 @@ class Workspace(unittest.TestCase):
             "LLM_BASE_URL": "https://consent-fixture.invalid/v1",
             "EDITOR_DETECTOR": "baseline",
         }
+        self.assertIn('data-models-available="false"', client.get("/").text)
         with (
             patch.dict(os.environ, configured),
             patch("web.analyze", new=diagnosis),
             patch("workspace.rewrite", new=edit),
         ):
-            self.assertNotIn('id="consent-panel" hidden disabled', client.get("/").text)
+            self.assertIn('data-models-available="true"', client.get("/").text)
             client.post(
                 "/preferences", json=dict(kind="example", before="СекретПамяти", after="ЛичнаяЗапись")
             )
