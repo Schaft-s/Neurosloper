@@ -123,16 +123,17 @@ def load(name,data):
         raise ValueError("Нужен текст: до 500 блоков и 100 000 символов")
     return ext,blocks
 
-def render(data):
+def render(data, ext=".pptx"):
     exe=shutil.which("soffice") or shutil.which("libreoffice")
     if not exe:
-        raise ValueError("Для проверки слайда нужен LibreOffice")
+        raise ValueError("Для предпросмотра документов Office нужен LibreOffice.")
     with tempfile.TemporaryDirectory() as tmp:
         base=Path(tmp)
-        (base/"deck.pptx").write_bytes(data)
+        source=base/("document"+ext)
+        source.write_bytes(data)
         subprocess.run([exe,"-env:UserInstallation="+(base/"profile").as_uri(),"--headless",
-            "--convert-to","pdf","--outdir",tmp,str(base/"deck.pptx")],check=True,timeout=60,capture_output=True)
-        return (base/"deck.pdf").read_bytes()
+            "--convert-to","pdf","--outdir",tmp,str(source)],check=True,timeout=60,capture_output=True)
+        return source.with_suffix(".pdf").read_bytes()
 
 def verify_boxes(data,blocks,patches):
     with pdf.open(stream=render(data),filetype="pdf") as doc:
