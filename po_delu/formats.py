@@ -2,7 +2,6 @@
 import io
 import re
 import shutil
-import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -10,6 +9,7 @@ from zipfile import ZipFile
 from lxml import etree as ET
 from pptx import Presentation
 import pymupdf as pdf
+from pdf_edit import rewrite_pdf
 
 LIMIT = 10 * 1024 * 1024
 EMU_PT = 12700
@@ -152,39 +152,6 @@ def verify_boxes(data,blocks,patches):
             compact=lambda s:"".join(s.split())
             if compact(expected)!=compact("".join(words)):
                 raise ValueError(f'{b["label"]}: текст не подтверждён внутри рамки. Сократите замену или проверьте слайд вручную.')
-
-def rewrite_pdf(data,blocks,patches):
-    """Replace isolated horizontal single-line spans on their original baseline."""
-    font_path=os.getenv("EDITOR_PDF_FONT","/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
-    if not Path(font_path).is_file():
-        raise ValueError("Для записи PDF нужен TTF со всеми символами замены")
-    font=pdf.Font(fontfile=font_path)
-    with pdf.open(stream=data,filetype="pdf") as doc:
-        for page_no in sorted({b["page"] for b in blocks if b["id"] in patches}):
-            page=doc[page_no]
-            raw=page.get_text("dict")["blocks"]
-            spans=[(line,sp) for rb in raw for line in rb.get("lines",[]) for sp in line["spans"]]
-            actions=[]
-            for b in blocks:
-                if b["id"] not in patches or b["page"]!=page_no:continue
-                box=pdf.Rect(b["box"])
-                inside=[(line,sp) for line,sp in spans if box.intersects(pdf.Rect(sp["bbox"]))]
-                if len(inside)!=1 or page.rotation or list(inside[0][0]["dir"])!=[1.0,0.0]:
-                    raise ValueError("Для сложного блока PDF выберите комментарии или чистый текст")
-                sp=inside[0][1]; new=patches[b["id"]]; size=sp["size"]; x,y=sp["origin"]
-                if sp["text"].strip()!=b["text"] or any(not font.has_glyph(ord(c)) for c in new):
-                    raise ValueError("Шрифт или область PDF требуют ручной проверки")
-                if new and (x+font.text_length(new,fontsize=size)>box.x1+0.1 or
-                    y-font.ascender*size<box.y0-1 or y-font.descender*size>box.y1+1):
-                    raise ValueError("Замена не помещается в исходную строку PDF")
-                if any(box.intersects(link["from"]) for link in page.get_links()):
-                    raise ValueError("Область PDF содержит ссылку; выберите комментарии")
-                actions.append((box,new,(x,y),size,pdf.sRGB_to_pdf(sp["color"])))
-            for box,*_ in actions:page.add_redact_annot(box,fill=False)
-            page.apply_redactions(images=0,graphics=0,text=0)
-            for box,new,origin,size,color in actions:
-                if new:page.insert_text(origin,new,fontname="EditorUnicode",fontfile=font_path,fontsize=size,color=color)
-        return "edited.pdf",doc.tobytes(garbage=4,deflate=True)
 
 def export(name,data,blocks,patches,mode="native",strict=False,*,spans=None):
     ext=Path(name).suffix.lower()

@@ -8,8 +8,12 @@ OMIT = set(
     "head script style template noscript svg math iframe object embed canvas pre code textarea title xmp plaintext noembed noframes".split()
 )
 VOID = set("area base br col embed hr img input link meta param source track wbr".split())
-ENTITY = re.compile(r"&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);")
+SOURCE_TOKEN = re.compile(r"&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);|\r\n?")
 HIDDEN = re.compile(r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b", re.I)
+
+
+def decode_text(raw):
+    return html.unescape(raw.replace("\r\n", "\n").replace("\r", "\n"))
 
 
 class Reader(HTMLParser):
@@ -31,13 +35,13 @@ class Reader(HTMLParser):
         if self.end <= self.start:
             return
         raw = self.source[self.start : self.end]
-        text = html.unescape(raw)
+        text = decode_text(raw)
         if text.strip():
             self.total += len(text)
             if len(self.blocks) >= 500 or self.total > 100000:
                 raise ValueError("Нужен текст до 500 блоков и 100 000 символов")
             # A replacement cannot safely split a partially decoded legacy character reference.
-            mapped = ENTITY.sub(lambda m: html.unescape(m[0]), raw)
+            mapped = SOURCE_TOKEN.sub(lambda m: decode_text(m[0]), raw)
             self.blocks.append(
                 dict(
                     id=str(len(self.blocks)),
@@ -110,12 +114,12 @@ def read_html(data):
 
 
 def source_offsets(raw):
-    """Map decoded boundaries, rejecting boundaries inside compound HTML entities."""
+    """Map decoded boundaries to the original source, including CRLF and entities."""
     offsets = [0]
     cursor = 0
-    for match in ENTITY.finditer(raw):
+    for match in SOURCE_TOKEN.finditer(raw):
         offsets.extend(range(cursor + 1, match.start() + 1))
-        value = html.unescape(match[0])
+        value = decode_text(match[0])
         if value == match[0]:
             offsets.extend(range(match.start() + 1, match.end() + 1))
         elif value:
@@ -176,7 +180,7 @@ def patch_html(data, blocks, patches, spans):
             continue
         left, right = block["html_start"], block["html_end"]
         raw = source[left:right]
-        if left < cursor or html.unescape(raw) != block["text"]:
+        if left < cursor or decode_text(raw) != block["text"]:
             raise ValueError("HTML изменился после проверки")
         offsets = source_offsets(raw)
         if len(offsets) != len(block["text"]) + 1:

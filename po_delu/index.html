@@ -6,25 +6,42 @@
 <link rel="stylesheet" href="/editor.css"><script defer src="/editor.js"></script>
 </head>
 <body data-models-available="false">
-<header><div class="bar"><a class="brand" href="/" aria-label="По делу, редактор"><span class="symbol" aria-hidden="true"></span>По делу</a><button type="button" id="open-memory" class="quiet">Личная память</button></div></header>
+<header><div class="bar"><a class="brand" href="/" aria-label="По делу, редактор"><span class="symbol" aria-hidden="true"></span><span>По делу<span class="brand-dot" aria-hidden="true">.</span></span></a><button type="button" id="open-memory" class="quiet"><span class="ui-icon icon-bookmark" aria-hidden="true"></span>Личная память</button></div></header>
 <main>
 <div class="intro">
-<div class="intro-copy"><h1>Редактор текста</h1><p>Проверьте черновик и выберите, какие правки принять.</p></div>
-<div class="intro-art" aria-hidden="true"><span class="art-sheet"><i></i><i></i><i></i></span><span class="art-marker"></span></div>
+<div class="intro-copy"><h1>Редактор <span>текста</span></h1><p>Найдите шаблонные фразы и выберите, чем их заменить.</p></div>
+<figure class="intro-example">
+<figcaption>Как выглядит правка</figcaption>
+<div class="example-row"><span>Было</span><mark>в течение периода времени</mark></div>
+<div class="example-row"><span>Стало</span><mark class="applied-edit">в течение периода</mark></div>
+</figure>
 </div>
 <form id="form">
+<div class="editor-column">
 <section class="paper draft" aria-labelledby="draft-title">
 <div class="composer-header">
-<div class="section-head"><h2 id="draft-title">Черновик</h2><span id="draft-state" hidden></span></div>
+<div class="section-head"><h2 id="draft-title">Черновик</h2><span id="draft-state" role="status" hidden></span></div>
 <div class="editor-toolbar">
-<div class="tabs" role="group" aria-label="Способ ввода"><button type="button" id="tab-text" aria-controls="text-pane" aria-pressed="true">Ввести текст</button><button type="button" id="tab-file" aria-controls="file-pane" aria-pressed="false">Загрузить файл</button><button type="button" id="tab-showcase" aria-controls="showcase-pane" aria-pressed="false">Примеры файлов</button></div>
-<div class="actions"><button type="button" class="link" id="edit-draft" hidden>Редактировать текст</button><button type="button" class="link" id="example">Вставить пример</button></div>
+<div class="tabs" role="group" aria-label="Способ ввода">
+<button type="button" id="tab-text" aria-controls="text-pane" aria-pressed="true"><span class="ui-icon icon-lines" aria-hidden="true"></span>Ввести текст</button>
+<button type="button" id="tab-file" aria-controls="file-pane" aria-pressed="false"><span class="ui-icon icon-upload" aria-hidden="true"></span>Загрузить файл</button>
+<button type="button" id="tab-showcase" aria-controls="showcase-pane" aria-pressed="false"><span class="ui-icon icon-stack" aria-hidden="true"></span>Примеры файлов</button>
+</div>
+<div class="actions"><button type="button" class="link" id="edit-draft" hidden>Редактировать текст</button><button type="button" class="link" id="example" title="При каждом нажатии вставляется другой пример">Вставить пример</button></div>
 </div>
 </div>
 <div class="composer-body">
 <div id="text-pane"><label class="sr" for="draft">Текст черновика</label><textarea id="draft" name="text" placeholder="Вставьте текст письма, отчёта или другого черновика…" spellcheck="true"></textarea>
 <div class="under"><label>Формат <select name="format"><option value="txt">Текст</option><option value="md">Markdown</option><option value="html">HTML</option></select></label><span id="count">0 символов</span></div></div>
-<div id="file-pane" hidden><label class="file-label" for="source-file">Файл для проверки<input type="file" name="file" id="source-file" accept=".txt,.md,.html,.htm,.docx,.pptx,.pdf"></label><p class="hint">TXT, Markdown, HTML, DOCX, PPTX или PDF с текстовым слоем. До 10 МБ.</p></div>
+<div id="file-pane" hidden>
+<label class="file-label" id="file-drop" for="source-file">
+<input class="sr" type="file" name="file" id="source-file" accept=".txt,.md,.html,.htm,.docx,.pptx,.pdf" aria-label="Файл для проверки" aria-describedby="file-types">
+<span class="upload-icon" aria-hidden="true"><span class="ui-icon icon-upload"></span></span>
+<span class="upload-copy"><strong id="file-title">Перетащите файл сюда</strong><small id="file-types">DOCX, PDF с текстовым слоем, PPTX, HTML, Markdown и TXT · до 10 МБ</small></span>
+<span class="upload-action" id="file-action" aria-hidden="true">Выбрать файл</span>
+</label>
+<p id="file-status" class="hint" role="status"></p>
+</div>
 <div id="showcase-pane" hidden>
 <div id="showcase-choice" role="group" aria-label="Демонстрационные документы">
 <button type="button" data-example="etiketki.md" aria-pressed="false"><strong>Передача смены</strong><small>Markdown</small></button>
@@ -49,17 +66,26 @@
 <div id="document-surface" class="document-surface"></div>
 </section>
 <div id="review-key" class="review-key" hidden>
-<span class="key-original">Исходное выражение</span><span class="key-proposed">Предложение</span>
-<span id="review-count"></span></div>
+<div class="review-legend"><span class="key-original">Исходное выражение</span><span class="key-proposed">Предложение</span></div>
+<div class="review-tools">
+<span id="review-count"></span>
+<div id="review-nav" class="review-nav" role="group" aria-label="Переход по выделениям" hidden>
+<span id="review-position" aria-live="polite"></span>
+<button type="button" id="previous-finding" aria-label="Предыдущее выделение" title="Предыдущее выделение" aria-controls="draft-review">↑</button>
+<button type="button" id="next-finding" aria-label="Следующее выделение" title="Следующее выделение" aria-controls="draft-review">↓</button>
+</div>
+</div></div>
 <div id="draft-review" tabindex="0" role="region" aria-label="Проверенный черновик" hidden></div>
 </div>
 <div class="composer-footer">
-<div class="submitline"><button class="primary" id="review">Найти шаблонные формулировки</button>
-<div id="review-actions" class="review-actions" hidden></div>
-<p id="review-status" class="hint" role="status"></p></div>
+<div class="submitline"><button class="primary" id="review"><span class="ui-icon icon-search" aria-hidden="true"></span>Найти шаблонные формулировки</button>
+<div id="review-actions" class="review-actions" hidden></div></div>
+<p id="review-status" class="hint" role="status"></p>
 <p id="status" class="hint" role="status"></p>
 </div>
 </section>
+<section id="result" aria-label="Подробности проверки"></section>
+</div>
 <aside class="paper settings"><h2>Настройки</h2>
 <fieldset id="consent-panel"><legend>Режим проверки</legend>
 <label class="mode-card"><input type="radio" name="analysis_mode" value="local" checked><span><strong>Локальные правила</strong><small>Ищут знакомые обороты и предлагают короткие замены.</small></span></label>
@@ -94,7 +120,6 @@
 </details>
 </aside>
 </form>
-<section id="result" aria-label="Подробности проверки"></section>
 </main>
 <dialog id="memory"><div class="section-head"><h2>Личная память</h2><button type="button" class="quiet" id="close-memory">Закрыть</button></div>
 <p>Здесь можно сохранить свои правила редактирования. Например, предлагать «отчёт» вместо «отчётный документ» или всегда оставлять название проекта дословно.</p>

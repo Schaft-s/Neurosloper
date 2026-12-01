@@ -50,6 +50,27 @@ class Core(unittest.TestCase):
         for ext in (".pdf",".pptx"):
             data=sample(ext);_,blocks=load("s"+ext,data)
             with self.assertRaises(ValueError):export("s"+ext,data,blocks,{"0":"Ш"*500},strict=True)
+    def test_multiline_pdf_export_keeps_rows_and_page_layout(self):
+        edited = "На мероприятии покажут станок."
+        following = "Мастер принесёт инструменты и чертёж."
+        font = os.getenv("EDITOR_PDF_FONT", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+        with pymupdf.open() as document:
+            page = document.new_page(width=760, height=250)
+            page.draw_rect(pymupdf.Rect(20, 30, 700, 110), fill=(0.9, 0.94, 1))
+            page.insert_text((30, 50), f"{DEMO}\n{following}", fontname="RU", fontfile=font, fontsize=13)
+            data = document.tobytes()
+        _, blocks = load("document.pdf", data)
+        self.assertEqual(len(blocks), 1)
+        self.assertEqual(blocks[0]["text"], f"{DEMO}\n{following}")
+        name, result = export("document.pdf", data, blocks, {"0": f"{edited}\n{following}"})
+        self.assertEqual(name, "edited.pdf")
+        with pymupdf.open(stream=data) as before, pymupdf.open(stream=result) as after:
+            self.assertEqual(after[0].rect, before[0].rect)
+            first = pymupdf.Rect(29, 30, 700, 51)
+            self.assertEqual(after[0].get_textbox(first), edited)
+            rest = pymupdf.Rect(0, 56, 760, 250)
+            self.assertEqual(after[0].get_textbox(rest), following)
+            self.assertEqual(after[0].get_pixmap(clip=rest).samples, before[0].get_pixmap(clip=rest).samples)
     def test_constraints(self):
         b={"text":"Не менее 24 часов","edit":True}
         self.assertTrue(check(b,"24 часа","free",[]))
