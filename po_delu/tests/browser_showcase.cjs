@@ -122,8 +122,26 @@ const examples = path.resolve(__dirname, '../examples/demo');
     assert.equal(await page.locator('[name=analysis_mode][value=local]').isChecked(), true);
     assert.equal(await page.locator('[name=share_document]').isChecked(), false);
     await page.setViewportSize({width: 1280, height: 900});
+    const inserted = new Set(), textLengths = [];
+    let lastDraft, markdownCount = 0;
+    for (let i = 0; i < 5; i++) {
+      await press('#example');
+      assert.equal(await page.locator(':focus').getAttribute('id'), 'draft');
+      lastDraft = await page.locator('#draft').inputValue();
+      assert.equal(inserted.has(lastDraft), false);
+      inserted.add(lastDraft);
+      if (await page.locator('[name=format]').inputValue() === 'md') {
+        assert.match(lastDraft, /^# /);
+        assert.match(lastDraft, /^- /m);
+        markdownCount++;
+      } else {
+        textLengths.push(lastDraft.split('\n\n').length);
+      }
+    }
+    assert.equal(markdownCount, 1);
+    assert.deepEqual(textLengths.sort(), [1, 1, 2, 3]);
     await press('#example');
-    assert.equal(await page.locator(':focus').getAttribute('id'), 'draft');
+    assert.notEqual(await page.locator('#draft').inputValue(), lastDraft);
     await fits();
     assert.equal(reviews.length, 3);
     assert.deepEqual(external, []);

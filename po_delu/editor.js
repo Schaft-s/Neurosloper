@@ -3,10 +3,51 @@ const $ = selector => document.querySelector(selector);
 const form = $("#form"), fields = form.elements, result = $("#result"), statusBox = $("#status");
 const reviewStatus = $("#review-status");
 const draftReview = $("#draft-review"), reviewActions = $("#review-actions");
+const reviewNav = $("#review-nav"), reviewPosition = $("#review-position");
 const documentView = $("#document-view"), documentSurface = $("#document-surface");
 const documentPages = $("#document-pages"), previewStatus = $("#document-preview-status");
+const draftExamples = [
+  {
+    format:"txt",
+    text:"В рамках мероприятия будет осуществляться проведение демонстрации станка.",
+  },
+  {
+    format:"txt",
+    text:"В связи с тем обстоятельством, что актовый зал занят, встречу перенесли в кабинет 204. Она начнётся в 15:30. В течение периода времени, указанного в приглашении, на входе будет дежурить администратор. Если вам нужен пропуск, напишите организатору заранее.",
+  },
+  {
+    format:"txt",
+    text:`По причине того обстоятельства, что поставщик перенёс доставку, мастерская начнёт принимать заказы в четверг. Тем, кто уже записался, мы предложим новое время по телефону.
+
+На протяжении всего периода времени, указанного в графике, на звонки будет отвечать диспетчер. Записаться также можно через форму на сайте.`,
+  },
+  {
+    format:"txt",
+    text:`В субботу библиотека откроет читальный зал после ремонта. В связи с тем обстоятельством, что основная лестница ещё закрыта, на второй этаж можно подняться на лифте.
+
+В течение периода времени, указанного в расписании, в зале будет работать консультант. Он поможет найти книги и оформить читательский билет.
+
+По причине того обстоятельства, что в понедельник пройдёт инвентаризация, зал закроется в 17:00. Со вторника библиотека вернётся к обычному расписанию.`,
+  },
+  {
+    format:"md",
+    text:`# Выдача книг на фестивале
+
+На стойке регистрации можно забрать книги, заказанные заранее.
+
+## Как получить заказ
+
+- Назовите фамилию и покажите электронный билет.
+- В течение периода времени, указанного в билете, заказ будет ждать на стойке.
+- По причине того обстоятельства, что на площадке нет гардероба, оставьте крупные сумки дома.
+
+**Важно:** книги выдают до 18:00.`,
+  },
+];
+let remainingExamples = [], lastExample;
 let mode = "text", revision = 0, active = null, diagnosis = null;
 let inlineEdits = [], approval = null, approvalRevision = 0;
+let reviewTargets = [], reviewCursor = -1;
 let exampleRequest = 0, openedExample = null, ownSettings = null, reviewTimer = null;
 let originalPreview = null, editedPreview = null, shownPreview = null;
 let showLayout = true, documentPage = 0, previewRevision = 0;
@@ -58,6 +99,8 @@ function reset() {
   $("#review").disabled = false;
   draftReview.replaceChildren();
   draftReview.hidden = reviewActions.hidden = true;
+  reviewTargets = [];
+  reviewCursor = -1;
   $("#review-key").hidden = true;
   $("#draft-state").hidden = true;
   reviewActions.replaceChildren();
@@ -215,7 +258,9 @@ async function exportDocument({job, ids}, mode, stillSelected) {
   const response = await jsonRequest("/export/" + job.token, {ids, mode});
   const name = response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1];
   const blob = await response.blob();
-  if (stillSelected()) download(blob, name || "edited" + job.ext);
+  if (!stillSelected()) return false;
+  download(blob, name || "edited" + job.ext);
+  return true;
 }
 function documentRequest() {
   const file = mode === "file" ? fields.file.files[0] : null;
@@ -429,7 +474,9 @@ function inlineProposal(edit, chars, findings) {
     toolbar.append(control);
   }
   const proposed = el("ins", "", "inline-proposal");
-  proposed.append(el("mark", edit.after || "Удалить фрагмент"));
+  const arrow = el("span", "→", "inline-arrow");
+  arrow.setAttribute("aria-hidden", "true");
+  proposed.append(arrow, el("mark", edit.after || "Удалить фрагмент"));
   function update() {
     proposed.hidden = edit.deferred;
     undo.disabled = !edit.deferred;
@@ -460,7 +507,7 @@ function renderDraft(job) {
   const applied = approval ? inlineEdits.filter(edit => !edit.deferred && approval.ids.includes(edit.blockId)) : null;
   const draftState = $("#draft-state");
   draftState.hidden = false;
-  draftState.textContent = applied ? "Правки применены" : "Проверка текста";
+  draftState.textContent = applied ? "Правки применены" : "Текст проверен";
   draftState.classList.toggle("is-applied", Boolean(applied));
   const flags = [...confirmedFindings(job), ...(job.personal_matches || []).filter(f => f.kind !== "exception"),
     ...inlineEdits.flatMap(edit => edit.findings)];
@@ -504,7 +551,24 @@ function renderDraft(job) {
   if (rawLines) {
     for (const last of rawLines.slice(previousLine + 1)) draftReview.append(el("p", last || "\u00a0", "draft-line"));
   }
+  reviewTargets = [...draftReview.querySelectorAll(".inline-source, mark:not(.inline-pair mark)")];
+  reviewCursor = -1;
+  reviewNav.hidden = reviewTargets.length < 2;
+  reviewPosition.textContent = applied ? "По правкам" : "По замечаниям";
 }
+function moveToFinding(step) {
+  const total = reviewTargets.length;
+  if (!total) return;
+  reviewTargets[reviewCursor]?.classList.remove("is-current");
+  const from = reviewCursor === -1 && step < 0 ? 0 : reviewCursor;
+  reviewCursor = (from + step + total) % total;
+  const target = reviewTargets[reviewCursor];
+  target.classList.add("is-current");
+  target.scrollIntoView({block:"nearest", inline:"nearest"});
+  reviewPosition.textContent = (reviewCursor + 1) + " из " + total;
+}
+$("#previous-finding").onclick = () => moveToFinding(-1);
+$("#next-finding").onclick = () => moveToFinding(1);
 function renderVersion() {
   const scrollTop = draftReview.scrollTop;
   renderDraft(active);
@@ -586,14 +650,30 @@ function showActions(job) {
     const chosen = approval || selectedVersion();
     if (!chosen || (chosen.ids.length && !approval)) return;
     const seq = approvalRevision;
+    const stillSelected = () => seq === approvalRevision && active === job;
+    const label = save.textContent;
     save.dataset.busy = "true";
+    save.textContent = "Готовим файл…";
+    statusBox.textContent = "";
     updateApproval();
     try {
-      await exportDocument(chosen, "native", () => seq === approvalRevision && active === job);
+      if (await exportDocument(chosen, "native", stillSelected)) {
+        statusBox.textContent = "Копия отправлена в загрузки браузера.";
+      }
     } catch (error) {
-      if (seq === approvalRevision && active === job) statusBox.textContent = error.message;
+      if (stillSelected()) {
+        statusBox.textContent = "Копия не скачана. " + error.message;
+        if (job.ext === ".pdf" && chosen.ids.length) {
+          statusBox.append(" ", button("Скачать PDF с комментариями", async () => {
+            if (await exportDocument(chosen, "annotate", stillSelected)) {
+              statusBox.textContent = "PDF с комментариями отправлен в загрузки браузера.";
+            }
+          }, "link"));
+        }
+      }
     } finally {
       delete save.dataset.busy;
+      save.textContent = label;
       updateApproval();
     }
   };
@@ -759,14 +839,49 @@ form.oninput = e => {
   if (changedSettings) reviewStatus.textContent = "Настройки изменились. Запустите проверку ещё раз.";
   if (e.target === fields.text) count();
 };
+const fileDrop = $("#file-drop"), fileStatus = $("#file-status");
 fields.file.onchange = () => {
+  const file = fields.file.files[0];
   selectMode("file");
-  if (fields.file.files[0]?.name.toLowerCase().endsWith(".pptx")) fields.namedItem("length").value = "fit";
+  fileStatus.textContent = "";
+  fileDrop.classList.toggle("has-file", Boolean(file));
+  $("#file-title").textContent = file?.name || "Перетащите файл сюда";
+  $("#file-action").textContent = file ? "Заменить файл" : "Выбрать файл";
+  if (file?.name.toLowerCase().endsWith(".pptx")) fields.namedItem("length").value = "fit";
 };
+fileDrop.addEventListener("dragover", event => {
+  if (!event.dataTransfer.types.includes("Files")) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "copy";
+  fileDrop.classList.add("is-dragging");
+});
+fileDrop.addEventListener("dragleave", event => {
+  if (!fileDrop.contains(event.relatedTarget)) fileDrop.classList.remove("is-dragging");
+});
+fileDrop.addEventListener("drop", event => {
+  event.preventDefault();
+  fileDrop.classList.remove("is-dragging");
+  const files = event.dataTransfer.files;
+  if (files.length !== 1) {
+    fileStatus.textContent = "Перетащите один файл.";
+    return;
+  }
+  if (!fields.file.accept.split(",").some(ext => files[0].name.toLowerCase().endsWith(ext))) {
+    fileStatus.textContent = "Выберите файл одного из указанных форматов.";
+    return;
+  }
+  fields.file.files = files;
+  fields.file.dispatchEvent(new Event("change", {bubbles:true}));
+});
 $("#example").onclick = () => {
+  if (!remainingExamples.length) remainingExamples = [...draftExamples];
+  const available = remainingExamples.filter(example => example !== lastExample);
+  const example = available[Math.floor(Math.random() * available.length)];
+  remainingExamples = remainingExamples.filter(item => item !== example);
+  lastExample = example;
   selectMode("text");
-  fields.format.value = "txt";
-  fields.text.value = "В рамках мероприятия будет осуществляться проведение демонстрации станка.";
+  fields.format.value = example.format;
+  fields.text.value = example.text;
   count(); fields.text.focus();
 };
 $("#edit-draft").onclick = async () => {

@@ -94,6 +94,32 @@ class Workspace(unittest.TestCase):
         with self.assertRaises(ValueError):
             finish(j, html.replace("Документ", "Файл").encode(), ["0"])
 
+    def test_html_upload_rewrites_around_crlf_without_changing_markup(self):
+        source = (
+            '<!doctype html>\r\n<style>.MsoNormal { color: #242424 }</style>\r\n'
+            '<p class=MsoNormal>В связи с тем обстоятельством, что зал занят, встречу перенесли.\r\n'
+            'В течение периода времени, указанного в письме, на входе будет дежурить администратор.</p>\r\n'
+            '<p>Соседний текст &amp; примечание</p>\r\n'
+        )
+        raw = source.encode("utf-8-sig")
+        client = TestClient(app)
+        response = client.post("/review", files={"file": ("word-export.html", raw)})
+        self.assertEqual(response.status_code, 200)
+        job = response.json()
+        ids = [f["id"] for f in job["findings"] if f["decision"] == "flag"]
+        self.assertEqual(len(ids), 2)
+        response = client.post(f'/rewrite/{job["token"]}', json={"ids": ids})
+        self.assertEqual(response.status_code, 200)
+        proposal = response.json()
+        self.assertEqual(len(proposal["changes"]), 1, proposal["refusals"])
+        accepted = client.post(
+            f'/export/{proposal["token"]}', json={"ids": [proposal["changes"][0]["id"]]}
+        )
+        self.assertIn('filename="edited.html"', accepted.headers["Content-Disposition"])
+        expected = source.replace("В связи с тем обстоятельством, что", "В связи с тем, что")
+        expected = expected.replace("В течение периода времени", "В течение периода")
+        self.assertEqual(accepted.content, expected.encode("utf-8-sig"))
+
     def test_memory_durability_and_isolation(self):
         a, b = TestClient(app), TestClient(app)
         item = dict(kind="example", before="Нажмите кнопку", after="Нажмите", note="Кнопка подписана.")

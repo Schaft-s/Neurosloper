@@ -135,6 +135,15 @@ const base=process.env.EDITOR_TEST_URL || 'http://127.0.0.1:8000', dir=fs.mkdtem
   await review();
   const pairs = page.locator('#draft-review .inline-pair');
   await page.waitForFunction(() => document.querySelectorAll('#draft-review .inline-pair').length === 3);
+  const nextFinding = page.getByRole('button', {name:'Следующее выделение'});
+  const prevFinding = page.getByRole('button', {name:'Предыдущее выделение'});
+  await nextFinding.press('Enter');
+  assert.equal(await page.locator('#review-position').textContent(), '1 из 3');
+  await nextFinding.click();
+  assert.equal(await page.locator('#review-position').textContent(), '2 из 3');
+  assert.equal(await pairs.nth(1).locator('.inline-source.is-current').count(), 1);
+  await prevFinding.click();
+  assert.equal(await pairs.first().locator('.inline-source.is-current').count(), 1);
   const first = pairs.first(), source = first.locator('.inline-source'), yellow = source.locator('mark');
   const keep = first.getByRole('button', {name:'Оставить как есть'});
   const undo = first.getByRole('button', {name:'Вернуть предложенную правку'});

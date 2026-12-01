@@ -2,13 +2,13 @@
 import os,tempfile
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
-from test_core import sample
+from test_core import DEMO, sample
 url=os.getenv("EDITOR_TEST_URL","http://127.0.0.1:8473")
 with sync_playwright() as pw,tempfile.TemporaryDirectory() as tmp:
     browser=pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH","/usr/bin/chromium"),args=["--no-sandbox"])
     page=browser.new_page()
     page.goto(url)
-    page.get_by_text("Вставить пример").click()
+    page.locator("#draft").fill(DEMO)
     page.get_by_role("button",name="Найти шаблонные формулировки",exact=True).click()
     expect(page.locator(".inline-proposal")).to_be_visible()
     page.get_by_role("checkbox",name="Принять правки").check()
