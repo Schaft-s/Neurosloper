@@ -7,13 +7,15 @@ from consensus import locate
 
 server = FastMCP("po-delu")
 job = json.loads(Path(os.environ["EDITOR_INPUT"]).read_text())
-blocks = {b["id"]: b for b in job["blocks"]}
+ordered_blocks = job["blocks"]
+blocks = {b["id"]: b for b in ordered_blocks}
 
 
 @server.tool()
 def read_blocks(start: int = 0, count: int = 8) -> dict:
     """Read consecutive original blocks with their location and editing permissions, max eight."""
-    items = list(blocks.values())[max(0, start) : max(0, start) + max(1, min(count, 8))]
+    start = max(0, start)
+    items = ordered_blocks[start : start + max(1, min(count, 8))]
     return {
         "total": len(blocks),
         "blocks": [

@@ -17,7 +17,7 @@ import brief_audit
 import consensus
 import fidelity
 import minimal_edit
-from formats import load, export
+from formats import MODEL_TEXT_LIMITS, check_text_size, load, export
 from offline import candidates as cues, lexical
 from policy import (
     ANCHOR,
@@ -175,7 +175,14 @@ async def document(job, data, selected=None):
                 if result.isError:
                     raise ValueError("Ошибка инструмента документа")
                 value = result.structuredContent or json.loads(result.content[0].text)
-                job["trace"].append(dict(tool=tool, args=args, result=value))
+                logged = value
+                if (
+                    tool == "read_blocks" and job["detector"] == "offline"
+                    and job["total"] > MODEL_TEXT_LIMITS[0]
+                ):
+                    # Large local jobs already include the original text in job["blocks"].
+                    logged = {k: v for k, v in value.items() if k != "blocks"}
+                job["trace"].append(dict(tool=tool, args=args, result=logged))
                 return value
 
             yield call, session
@@ -391,6 +398,10 @@ async def analyze(
     if mode not in ("semantic", "slopotron", "union", "baseline", "offline"):
         raise ValueError("Неизвестный канал поиска")
     job = init_job(name, data, context, source, mode, settings(style, length, precision, terms))
+    if live and mode != "offline":
+        check_text_size(
+            job["total"], sum(len(block["text"]) for block in job["blocks"]), models=True
+        )
     async with (
         document(job, data) as (call, session),
         httpx.AsyncClient(timeout=90, transport=transport) as http,

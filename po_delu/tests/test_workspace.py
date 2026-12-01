@@ -37,6 +37,38 @@ class Workspace(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
+    def test_large_html_review_and_export(self):
+        client = TestClient(app)
+        paragraph = "<p>Данные сверили с журналом. Показания совпали с результатами пробного замера.</p>"
+        source = (
+            "<style>p { color: blue }</style>" + paragraph * 1834
+            + "<p>В течение периода времени доступна копия.</p>"
+        ).encode()
+        upload = {"file": ("large.html", source)}
+        response = client.post("/review", files=upload, data={"analysis_mode": "local"})
+        self.assertEqual(response.status_code, 200, response.text[:200])
+        job = response.json()
+        self.assertEqual((job["seen"], job["total"]), (1835, 1835))
+        finding, = job["findings"]
+        self.assertEqual(finding["block_id"], "1834")
+
+        response = client.post(f'/rewrite/{job["token"]}', json={"ids": [finding["id"]]})
+        self.assertEqual(response.status_code, 200, response.text[:200])
+        proposal = response.json()
+        response = client.post(f'/export/{proposal["token"]}', json={"ids": ["1834"]})
+        self.assertEqual(response.status_code, 200, response.text[:200])
+        self.assertEqual(response.content, source.replace("В течение периода времени".encode(), "В течение периода".encode()))
+
+        with patch.dict(os.environ, {
+            "EDITOR_DETECTOR": "baseline", "LLM_API_KEY": "dummy-test-key", "LLM_MODEL": "mock-model",
+        }), patch("engine.Client.chat", new_callable=AsyncMock) as llm:
+            response = client.post(
+                "/review", files=upload, data={"analysis_mode": "models", "share_document": "true"}
+            )
+            llm.assert_not_awaited()
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("Локальные правила", response.json()["detail"])
+
     def test_html_preview_preserves_style_and_is_scoped_to_uploader(self):
         client = TestClient(app)
         raw = (

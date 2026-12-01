@@ -12,10 +12,23 @@ import pymupdf as pdf
 from pdf_edit import rewrite_pdf
 
 LIMIT = 10 * 1024 * 1024
+TEXT_LIMITS = (4_000, 400_000)
+MODEL_TEXT_LIMITS = (500, 100_000)
 EMU_PT = 12700
 NS = {"w":"http://schemas.openxmlformats.org/wordprocessingml/2006/main",
       "a":"http://schemas.openxmlformats.org/drawingml/2006/main"}
 XML = ET.XMLParser(resolve_entities=False, no_network=True)
+
+def check_text_size(blocks, characters, *, models=False):
+    max_blocks, max_characters = MODEL_TEXT_LIMITS if models else TEXT_LIMITS
+    if blocks > max_blocks or characters > max_characters:
+        limit = f'{max_blocks:,} фрагментов и {max_characters:,} символов'.replace(",", " ")
+        if models:
+            raise ValueError(
+                f"Для проверки моделями доступно до {limit}. "
+                "Для всего документа выберите «Локальные правила» или разделите файл."
+            )
+        raise ValueError(f"За одну проверку доступно до {limit}. Разделите документ на части.")
 
 def office(path, data, ext):
     blocks = []
@@ -119,8 +132,9 @@ def load(name,data):
             raise ValueError("Текстовый слой PDF не найден")
     else:
         raise ValueError("Поддерживаются TXT, MD, HTML, PDF, PPTX и DOCX")
-    if not blocks or len(blocks)>500 or sum(len(b["text"]) for b in blocks)>100000:
-        raise ValueError("Нужен текст: до 500 блоков и 100 000 символов")
+    if not blocks:
+        raise ValueError("В документе не найден текст для проверки.")
+    check_text_size(len(blocks), sum(len(b["text"]) for b in blocks))
     return ext,blocks
 
 def render(data, ext=".pptx"):

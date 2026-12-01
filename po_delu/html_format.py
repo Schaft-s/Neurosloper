@@ -4,6 +4,8 @@ import html
 import re
 from html.parser import HTMLParser
 
+from formats import check_text_size
+
 OMIT = set(
     "head script style template noscript svg math iframe object embed canvas pre code textarea title xmp plaintext noembed noframes".split()
 )
@@ -38,8 +40,7 @@ class Reader(HTMLParser):
         text = decode_text(raw)
         if text.strip():
             self.total += len(text)
-            if len(self.blocks) >= 500 or self.total > 100000:
-                raise ValueError("Нужен текст до 500 блоков и 100 000 символов")
+            check_text_size(len(self.blocks) + 1, self.total)
             # A replacement cannot safely split a partially decoded legacy character reference.
             mapped = SOURCE_TOKEN.sub(lambda m: decode_text(m[0]), raw)
             self.blocks.append(
