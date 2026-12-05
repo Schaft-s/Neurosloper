@@ -101,9 +101,8 @@ const base=process.env.EDITOR_TEST_URL || 'http://127.0.0.1:8000', dir=fs.mkdtem
     path.resolve(__dirname, '../../docs/readme/pdf-scan.pdf')
   );
   await page.waitForFunction(() => document.querySelector('#document-surface img')?.naturalWidth > 0);
-  assert.match(await page.locator('#pdf-text-status').textContent(), /нет текстового слоя.*OCR/);
-  await click('Найти шаблонные формулировки');
-  assert.match(await page.locator('#review-status').textContent(), /нет текстового слоя.*OCR/);
+  assert.match(await page.locator('#pdf-text-status').textContent(), /нет текстового слоя.*Распознать и проверить/);
+  assert.equal(await page.getByRole('button', {name:'Распознать и проверить',exact:true}).isEnabled(), true);
   assert.equal(await page.getByRole('checkbox', {name:'Принять правки'}).count(), 0);
   await page.locator('input[type=file]').setInputFiles(dir+'/source.pdf');
   await page.getByText('Текстовый слой найден. PDF готов к проверке.', {exact:true}).waitFor();

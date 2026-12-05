@@ -8,7 +8,8 @@ from zipfile import ZipFile
 from lxml import etree, html
 import pymupdf
 
-from formats import LIMIT, PDF_NO_TEXT, office, pdf_text_blocks, render
+from formats import LIMIT, office, pdf_text_blocks, render
+from pdf_ocr import MAX_SCAN_PAGES
 
 OFFICE_TYPES = {".docx", ".pptx"}
 HTML_TYPES = {".htm", ".html"}
@@ -34,16 +35,19 @@ class Preview:
     pages: int = 0
     text_pages: int | None = None
 
-    def analysis_note(self):
+    @property
+    def scan_supported(self):
+        return self.text_pages == 0 and 1 <= self.pages <= MAX_SCAN_PAGES
+
+    def pdf_note(self):
         if self.text_pages is None:
             return ""
-        if not self.text_pages:
-            return PDF_NO_TEXT
+        if self.scan_supported:
+            return "В PDF нет текстового слоя. Нажмите «Распознать и проверить». Результат откроется как текст."
+        if self.text_pages == 0:
+            return f"В PDF нет текстового слоя. Разделите скан на файлы до {MAX_SCAN_PAGES} страниц."
         if self.text_pages < self.pages:
-            return (
-                f"Текстовый слой найден на {self.text_pages} из {self.pages} стр. "
-                "При проверке страницы без текстового слоя будут пропущены."
-            )
+            return f"Текстовый слой есть на {self.text_pages} из {self.pages} стр. Остальные страницы будут пропущены."
         return "Текстовый слой найден. PDF готов к проверке."
 
 

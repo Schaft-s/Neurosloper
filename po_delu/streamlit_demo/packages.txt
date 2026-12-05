@@ -1,3 +1,6 @@
 fonts-dejavu-core
 fonts-liberation
 libreoffice-impress
+tesseract-ocr
+tesseract-ocr-rus
+tesseract-ocr-eng

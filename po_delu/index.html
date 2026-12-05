@@ -34,7 +34,7 @@
 <div id="text-pane"><label class="sr" for="draft">Текст черновика</label><textarea id="draft" name="text" placeholder="Вставьте текст письма, отчёта или другого черновика…" spellcheck="true"></textarea>
 <div class="under"><label>Формат <select name="format"><option value="txt">Текст</option><option value="md">Markdown</option><option value="html">HTML</option></select></label><span id="count">0 символов</span></div></div>
 <div id="file-pane" hidden>
-<p class="upload-note" id="pdf-upload-note"><strong>Для PDF нужен текстовый слой.</strong> Перед загрузкой попробуйте выделить и скопировать фразу. Если страница целиком картинка, сначала распознайте текст (OCR).</p>
+<p class="upload-note" id="pdf-upload-note"><strong>PDF с выделяемым текстом проверяется сразу.</strong> Если страницы сохранены как картинки, сервис может распознать скан до 2 страниц.</p>
 <label class="file-label" id="file-drop" for="source-file">
 <input class="sr" type="file" name="file" id="source-file" accept=".txt,.md,.html,.htm,.docx,.pptx,.pdf" aria-label="Файл для проверки" aria-describedby="file-types pdf-upload-note">
 <span class="upload-icon" aria-hidden="true"><span class="ui-icon icon-upload"></span></span>
@@ -80,7 +80,7 @@
 <div id="draft-review" tabindex="0" role="region" aria-label="Проверенный черновик" hidden></div>
 </div>
 <div class="composer-footer">
-<div class="submitline"><button class="primary" id="review"><span class="ui-icon icon-search" aria-hidden="true"></span>Найти шаблонные формулировки</button>
+<div class="submitline"><button class="primary" id="review"><span class="ui-icon icon-search" aria-hidden="true"></span><span id="review-label">Найти шаблонные формулировки</span></button>
 <div id="review-actions" class="review-actions" hidden></div></div>
 <p id="review-status" class="hint" role="status"></p>
 <p id="status" class="hint" role="status"></p>

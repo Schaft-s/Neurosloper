@@ -6,7 +6,7 @@ const draftReview = $("#draft-review"), reviewActions = $("#review-actions");
 const reviewNav = $("#review-nav"), reviewPosition = $("#review-position");
 const documentView = $("#document-view"), documentSurface = $("#document-surface");
 const documentPages = $("#document-pages"), previewStatus = $("#document-preview-status");
-const pdfTextStatus = $("#pdf-text-status");
+const pdfTextStatus = $("#pdf-text-status"), reviewLabel = $("#review-label");
 const draftExamples = [
   {
     format:"txt",
@@ -290,6 +290,7 @@ function syncDocumentView() {
     originalPreview = source;
     pdfTextStatus.textContent = "";
     pdfTextStatus.hidden = true;
+    reviewLabel.textContent = "Найти шаблонные формулировки";
     editedPreview = null;
     showLayout = !active;
     documentPage = 0;
@@ -334,6 +335,7 @@ async function displayDocument(version) {
     if (version === originalPreview && info.analysis_note) {
       pdfTextStatus.textContent = info.analysis_note;
       pdfTextStatus.hidden = false;
+      if (info.scan_supported) reviewLabel.textContent = "Распознать и проверить";
     }
     const base = "/document-preview/" + info.token;
     if (info.format === "html") {
@@ -935,11 +937,23 @@ form.onsubmit = async e => {
   reviewTimer = setInterval(() => { timer.textContent = " " + Math.floor((Date.now() - started) / 1000) + " с"; }, 1000);
   try {
     if (originalPreview?.pdf && originalPreview.ready) {
-      // The preview reports missing text even if the hosting proxy replaces HTTP error bodies.
       const info = await originalPreview.ready.catch(() => null);
       if (seq !== revision) return;
       if (info?.text_pages === 0) {
-        reviewStatus.textContent = info.analysis_note;
+        if (!info.scan_supported) {
+          reviewStatus.textContent = info.analysis_note;
+          return;
+        }
+        clearInterval(reviewTimer);
+        reviewStatus.textContent = "Распознаём текст на скане…";
+        const response = await send("/document-preview/" + info.token + "/ocr", {method:"POST"});
+        const {text} = await response.json();
+        if (seq !== revision) return;
+        selectMode("text");
+        fields.format.value = "txt";
+        fields.text.value = text;
+        count();
+        form.requestSubmit();
         return;
       }
     }

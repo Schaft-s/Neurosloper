@@ -19,6 +19,7 @@ from document_preview import (
 )
 from engine import analyze, finish
 from formats import LIMIT, load, render
+from pdf_ocr import extract_scan
 from report import diagnostic_report, marked_pages, review_view
 from personal_search import search as search_personal
 from policy import literal_terms
@@ -118,7 +119,11 @@ def save_preview(owner, document):
     previews[token] = SavedPreview(owner, now, document)
     descriptor = dict(token=token, format=document.format, pages=document.pages)
     if document.text_pages is not None:
-        descriptor.update(text_pages=document.text_pages, analysis_note=document.analysis_note())
+        descriptor.update(
+            text_pages=document.text_pages,
+            scan_supported=document.scan_supported,
+            analysis_note=document.pdf_note(),
+        )
     return descriptor
 
 
@@ -395,6 +400,19 @@ async def revised_preview(request: Request, job_token: str, selection: Selection
         return save_preview(request.state.owner, document)
     except Exception as exc:
         raise error(exc, "Не удалось открыть документ в исходном виде.") from exc
+
+
+@app.post("/document-preview/{token}/ocr")
+async def recognize_scan(request: Request, token: str):
+    document = fetch_preview(request, token)
+    if not document.scan_supported:
+        raise HTTPException(422, "Выберите PDF-скан на одну или две страницы.")
+    try:
+        async with preview_gate:
+            text = await asyncio.to_thread(extract_scan, document.data)
+    except Exception as exc:
+        raise error(exc, "Не удалось распознать текст скана.") from exc
+    return {"text": text}
 
 
 @app.get("/document-preview/{token}/pages/{page}")

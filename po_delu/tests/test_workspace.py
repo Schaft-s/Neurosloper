@@ -2,6 +2,7 @@ import asyncio
 import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -85,7 +86,8 @@ class Workspace(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         info = response.json()
         self.assertEqual((info["text_pages"], info["pages"]), (0, 1))
-        self.assertEqual(info["analysis_note"], PDF_NO_TEXT)
+        self.assertTrue(info["scan_supported"])
+        self.assertIn("Распознать и проверить", info["analysis_note"])
         response = client.get(f'/document-preview/{info["token"]}/pages/0')
         self.assertEqual(response.headers["content-type"], "image/png")
         self.assertTrue(response.content.startswith(b"\x89PNG"))
@@ -122,6 +124,49 @@ class Workspace(unittest.TestCase):
         self.assertIn("edited.pdf", result.headers["content-disposition"])
         with pymupdf.open(stream=result.content) as edited:
             self.assertEqual(edited[0].get_text().strip(), "На мероприятии покажут станок.")
+
+    def test_scan_ocr_is_private_and_its_output_can_be_reviewed(self):
+        client = TestClient(app)
+        with pymupdf.open() as scan:
+            for _ in range(2):
+                scan.new_page(width=300, height=200)
+            raw = scan.tobytes()
+            scan.new_page(width=300, height=200)
+            oversized = scan.tobytes()
+
+        response = client.post("/document-preview", files={"file": ("scan.pdf", raw)})
+        self.assertEqual(response.status_code, 200)
+        info = response.json()
+        self.assertEqual(info["text_pages"], 0)
+        self.assertTrue(info["scan_supported"])
+        route = f'/document-preview/{info["token"]}/ocr'
+        self.assertEqual(TestClient(app).post(route).status_code, 404)
+
+        with patch("pdf_ocr.subprocess.run") as run:
+            run.side_effect = [
+                subprocess.CompletedProcess([], 0, "В течение\nпериода времени доступна копия.\n".encode(), b""),
+                subprocess.CompletedProcess([], 0, "Часы работы указаны на сайте.\n".encode(), b""),
+            ]
+            extracted = client.post(route)
+            self.assertEqual(extracted.status_code, 200, extracted.text)
+            self.assertEqual(run.call_count, 2)
+        text = extracted.json()["text"]
+        self.assertEqual(text, "В течение периода времени доступна копия.\n\nЧасы работы указаны на сайте.")
+
+        response = client.post("/review", data={"text": text, "format": "txt", "analysis_mode": "local"})
+        self.assertEqual(response.status_code, 200, response.text[:250])
+        job = response.json()
+        self.assertEqual(job["ext"], ".txt")
+        self.assertEqual([finding["quote"] for finding in job["findings"]], ["В течение периода времени"])
+
+        response = client.post("/document-preview", files={"file": ("scan.pdf", oversized)})
+        info = response.json()
+        self.assertFalse(info["scan_supported"])
+        self.assertIn("до 2 страниц", info["analysis_note"])
+        with patch("pdf_ocr.subprocess.run") as run:
+            response = client.post(f'/document-preview/{info["token"]}/ocr')
+            self.assertEqual(response.status_code, 422)
+            run.assert_not_called()
 
     def test_html_preview_preserves_style_and_is_scoped_to_uploader(self):
         client = TestClient(app)
