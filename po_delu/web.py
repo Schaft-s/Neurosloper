@@ -116,7 +116,10 @@ def save_preview(owner, document):
         used -= len(removed.document.data)
     token = secrets.token_urlsafe(32)
     previews[token] = SavedPreview(owner, now, document)
-    return dict(token=token, format=document.format, pages=document.pages)
+    descriptor = dict(token=token, format=document.format, pages=document.pages)
+    if document.text_pages is not None:
+        descriptor.update(text_pages=document.text_pages, analysis_note=document.analysis_note())
+    return descriptor
 
 
 def fetch_preview(request, token):

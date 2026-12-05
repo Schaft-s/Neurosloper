@@ -6,6 +6,7 @@ const draftReview = $("#draft-review"), reviewActions = $("#review-actions");
 const reviewNav = $("#review-nav"), reviewPosition = $("#review-position");
 const documentView = $("#document-view"), documentSurface = $("#document-surface");
 const documentPages = $("#document-pages"), previewStatus = $("#document-preview-status");
+const pdfTextStatus = $("#pdf-text-status");
 const draftExamples = [
   {
     format:"txt",
@@ -271,6 +272,7 @@ function documentRequest() {
   if (job) return {key:job, load:() => jsonRequest("/document-preview/" + job.token, {ids:[]})};
   return {
     key:source,
+    pdf:/\.pdf$/i.test(source.name),
     load:() => {
       const payload = new FormData();
       if (file) payload.set("file", file);
@@ -286,6 +288,8 @@ function syncDocumentView() {
   const source = documentRequest();
   if (source?.key !== originalPreview?.key) {
     originalPreview = source;
+    pdfTextStatus.textContent = "";
+    pdfTextStatus.hidden = true;
     editedPreview = null;
     showLayout = !active;
     documentPage = 0;
@@ -327,6 +331,10 @@ async function displayDocument(version) {
     version.ready ||= version.load().then(response => response.json());
     const info = await version.ready;
     if (!current()) return;
+    if (version === originalPreview && info.analysis_note) {
+      pdfTextStatus.textContent = info.analysis_note;
+      pdfTextStatus.hidden = false;
+    }
     const base = "/document-preview/" + info.token;
     if (info.format === "html") {
       const frame = el("iframe");
@@ -926,6 +934,15 @@ form.onsubmit = async e => {
   timer.setAttribute("aria-hidden", "true"); reviewStatus.append(timer);
   reviewTimer = setInterval(() => { timer.textContent = " " + Math.floor((Date.now() - started) / 1000) + " с"; }, 1000);
   try {
+    if (originalPreview?.pdf && originalPreview.ready) {
+      // The preview reports missing text even if the hosting proxy replaces HTTP error bodies.
+      const info = await originalPreview.ready.catch(() => null);
+      if (seq !== revision) return;
+      if (info?.text_pages === 0) {
+        reviewStatus.textContent = info.analysis_note;
+        return;
+      }
+    }
     const job = await (await send("/review",{method:"POST",body:payload})).json();
     if (seq === revision) {
       clearInterval(reviewTimer);

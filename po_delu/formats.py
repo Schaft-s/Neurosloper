@@ -14,6 +14,10 @@ from pdf_edit import rewrite_pdf
 LIMIT = 10 * 1024 * 1024
 TEXT_LIMITS = (4_000, 400_000)
 MODEL_TEXT_LIMITS = (500, 100_000)
+PDF_NO_TEXT = (
+    "В PDF нет текстового слоя. Если это скан, сначала распознайте текст (OCR) "
+    "и загрузите PDF с выделяемым текстом."
+)
 EMU_PT = 12700
 NS = {"w":"http://schemas.openxmlformats.org/wordprocessingml/2006/main",
       "a":"http://schemas.openxmlformats.org/drawingml/2006/main"}
@@ -83,6 +87,9 @@ def office(path, data, ext):
                 blocks.append(block)
     return blocks
 
+def pdf_text_blocks(page):
+    return (block for block in page.get_text("blocks", sort=True) if block[6] == 0 and block[4].strip())
+
 def load(name,data):
     ext = Path(name).suffix.lower()
     if len(data)>LIMIT:
@@ -124,12 +131,11 @@ def load(name,data):
             if doc.needs_pass or len(doc)>100:
                 raise ValueError("PDF защищён или содержит более 100 страниц")
             for i,page in enumerate(doc):
-                for b in page.get_text("blocks",sort=True):
-                    if b[6]==0 and b[4].strip():
-                        blocks.append(dict(id=str(len(blocks)),text=b[4].strip(),edit=True,
-                            label=f"Страница {i+1} · блок {b[5]+1}",box=list(b[:4]),page=i))
+                for b in pdf_text_blocks(page):
+                    blocks.append(dict(id=str(len(blocks)),text=b[4].strip(),edit=True,
+                        label=f"Страница {i+1} · блок {b[5]+1}",box=list(b[:4]),page=i))
         if not blocks:
-            raise ValueError("Текстовый слой PDF не найден")
+            raise ValueError(PDF_NO_TEXT)
     else:
         raise ValueError("Поддерживаются TXT, MD, HTML, PDF, PPTX и DOCX")
     if not blocks:

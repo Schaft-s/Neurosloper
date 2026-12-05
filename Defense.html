@@ -6,11 +6,21 @@
 <section hidden><h2>Срок и обязательство сохраняются</h2><p>Исходная просьба: «Просим вас направить подписанный акт до 18:00 4 декабря».</p><label>Тон <select id="tone"><option>Жёстко и прямо</option><option>Юридически формально</option><option>По-дружески и мягко</option></select></label><div class="box" id="variant" aria-live="polite"></div><p>«Вы обязаны передать акт» добавляет обязанность. Такую замену контролёр должен отклонить. В карточке с жёсткой рамкой проверяется ещё и рендер текста.</p><small>Переключатель иллюстрирует заданные варианты. Живая модель вызывается в сервисе.</small></section>
 <section hidden><h2>За что отвечает каждый компонент</h2><ol><li>Агент читает блоки и соседние слайды через MCP. Канал «Слопотрона» при наличии добавляет кандидатов.</li><li>Проверяющий получает исходник и бриф. Сервер документов закрепляет цитату за конкретным местом.</li><li>После решения автора редактор — базовая LLM или Qwen-antislop — предлагает вариант.</li><li>Сверка проверяет смысл в обе стороны. Сервер проверяет допустимые изменения и рамку, автор принимает результат.</li></ol><details><summary>Что открыть на живой защите</summary><p>Трассу read_blocks → locate_finding, затем check_patch, причину отказа и участок engine.py → document_tools.py → formats.py. Этот слайд описывает сценарий, живой запрос показывается отдельно.</p></details></section>
 <section hidden><h2>Что измерено</h2><table><tr><th>Проверка</th><th>Результат</th></tr><tr><td>40 русских диалогов, локализация относительно двух модельных рецензентов</td><td>F1 44,6% у короткого задания и 48,9% у полного скилла</td></tr><tr><td>6 карточек программ, два прогона, два модельных рецензента</td><td>F1 16,3% у полного и 72,4% у экспериментального</td></tr><tr><td>24 английских блока с пометками редакторов</td><td>В двух прогонах 5 и 4 попадания у исходного, 3 и 5 у нового</td></tr></table><p>Следующий эксперимент проверяет отдельно кандидатов, границы, тон, сохранение смысла и время автора.</p></section>
+<section hidden id="meaning-check">
+<h2>При правке потерялось «за смену»</h2>
+<div class="grid">
+<article><h3>Исходная подпись</h3><p>N <mark>за смену</mark></p></article>
+<article><h3>Пропущенная правка</h3><p>N</p></article>
+</div>
+<p>Число сохранилось. Без периода читатель может принять показатель за общий итог.</p>
+<p>Проверка пропустила 1 из 21 опасной правки и допустила 13 из 18 пригодных.</p>
+<p class="sub"><a href="https://github.com/Schaft-s/Neurosloper/blob/a2bdadec942a28fbecbd2f299032fa71d640cda2/defense/COMPARISONS.md#слайд-не-потерялось-ли-условие-при-замене">Проверка смысла v3</a>. N обозначает исходное число.</p>
+</section>
 <section hidden><h2>Что предъявит команда</h2><div class="grid"><article><h3>Пользовательский результат</h3>Исходный слайд, подтверждённая находка, отклонённая замена и готовая копия.</article><article><h3>Сравнение</h3>Готовый чат и сервис на сопоставимых заданиях. Время автора, полезные замечания, пропуски и цена.</article><article><h3>Работающая система</h3>Размещённые веб и бот, фактический MCP-вызов, воспроизводимый запуск и вклад каждого.</article></div><p>К защите реализации добавить ссылки на размещение, подтверждённые замеры и наблюдения участников после собственного использования.</p></section>
 <footer><button id="prev">Назад</button><span class="sub">Защита идеи</span><button id="next">Далее</button></footer></main><script>
-const panels=[...document.querySelectorAll('section')];let shown=0;
+const panels=[...document.querySelectorAll('section')];let shown=Math.max(0, panels.findIndex(panel => panel.id && "#" + panel.id === location.hash));
 function show(n){shown=Math.max(0,Math.min(n,panels.length-1));panels.forEach((p,i)=>p.hidden=i!==shown);document.getElementById('page').textContent=(shown+1)+' / '+panels.length;document.getElementById('prev').disabled=shown===0;document.getElementById('next').disabled=shown===panels.length-1;}
 const variants=['Просим направить подписанный акт до 18:00 4 декабря.','Просим вас направить подписанный акт до 18:00 4 декабря.','Пожалуйста, пришлите подписанный акт до 18:00 4 декабря.'];
 const tone=document.getElementById('tone');function change(){document.getElementById('variant').textContent=variants[tone.selectedIndex];}tone.onchange=change;document.getElementById('prev').onclick=()=>show(shown-1);document.getElementById('next').onclick=()=>show(shown+1);
-document.addEventListener('keydown',e=>{if(e.target===tone)return;if(e.key==='ArrowRight')show(shown+1);if(e.key==='ArrowLeft')show(shown-1);});change();show(0);
+document.addEventListener('keydown',e=>{if(e.target===tone)return;if(e.key==='ArrowRight')show(shown+1);if(e.key==='ArrowLeft')show(shown-1);});change();show(shown);
 </script></html>

@@ -8,7 +8,7 @@ from zipfile import ZipFile
 from lxml import etree, html
 import pymupdf
 
-from formats import LIMIT, office, render
+from formats import LIMIT, PDF_NO_TEXT, office, pdf_text_blocks, render
 
 OFFICE_TYPES = {".docx", ".pptx"}
 HTML_TYPES = {".htm", ".html"}
@@ -32,6 +32,19 @@ class Preview:
     data: bytes
     format: str
     pages: int = 0
+    text_pages: int | None = None
+
+    def analysis_note(self):
+        if self.text_pages is None:
+            return ""
+        if not self.text_pages:
+            return PDF_NO_TEXT
+        if self.text_pages < self.pages:
+            return (
+                f"Текстовый слой найден на {self.text_pages} из {self.pages} стр. "
+                "При проверке страницы без текстового слоя будут пропущены."
+            )
+        return "Текстовый слой найден. PDF готов к проверке."
 
 
 def standalone_office(data):
@@ -97,7 +110,12 @@ def prepare(name, data):
             raise ValueError("Для предпросмотра нужен PDF без пароля.")
         if not len(pdf):
             raise ValueError("В документе нет страниц.")
-        return Preview(data, "slides" if ext == ".pptx" else "pages", len(pdf))
+        text_pages = None
+        if ext == ".pdf":
+            if len(pdf) > 100:
+                raise ValueError("PDF содержит более 100 страниц. Разделите документ на части.")
+            text_pages = sum(next(pdf_text_blocks(page), None) is not None for page in pdf)
+        return Preview(data, "slides" if ext == ".pptx" else "pages", len(pdf), text_pages)
 
 
 def raster_page(data, page):

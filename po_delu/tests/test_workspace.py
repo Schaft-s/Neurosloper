@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, patch
 from zipfile import ZipFile
 
 import httpx
+import pymupdf
 from fastapi.testclient import TestClient
 from pptx import Presentation
 from pptx.util import Inches, Pt
@@ -17,7 +18,8 @@ import preferences
 from personal_search import search
 from bot import Bot
 from engine import DEMO, analyze, finish, rewrite
-from formats import export, load
+from formats import PDF_NO_TEXT, export, load
+from test_core import sample
 from web import app
 from workspace import preserves_exceptions, propose
 
@@ -68,6 +70,58 @@ class Workspace(unittest.TestCase):
             llm.assert_not_awaited()
         self.assertEqual(response.status_code, 422)
         self.assertIn("Локальные правила", response.json()["detail"])
+
+    def test_pdf_scan_preview_and_review_explain_missing_text_layer(self):
+        client = TestClient(app)
+        with pymupdf.open(stream=sample(".pdf")) as text_pdf, pymupdf.open() as scan:
+            page = scan.new_page()
+            page.insert_image(page.rect, pixmap=text_pdf[0].get_pixmap())
+            image_only = scan.tobytes()
+            text_pdf.insert_pdf(scan)
+            mixed = text_pdf.tobytes()
+
+        upload = {"file": ("scan.pdf", image_only)}
+        response = client.post("/document-preview", files=upload)
+        self.assertEqual(response.status_code, 200)
+        info = response.json()
+        self.assertEqual((info["text_pages"], info["pages"]), (0, 1))
+        self.assertEqual(info["analysis_note"], PDF_NO_TEXT)
+        response = client.get(f'/document-preview/{info["token"]}/pages/0')
+        self.assertEqual(response.headers["content-type"], "image/png")
+        self.assertTrue(response.content.startswith(b"\x89PNG"))
+
+        response = client.post("/review", files=upload, data={"analysis_mode": "local"})
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["detail"], PDF_NO_TEXT)
+
+        upload = {"file": ("mixed.pdf", mixed)}
+        result = client.post("/document-preview", files=upload).json()
+        self.assertEqual((result["text_pages"], result["pages"]), (1, 2))
+        self.assertIn("будут пропущены", result["analysis_note"])
+        response = client.post("/review", files=upload, data={"analysis_mode": "local"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual({block["page"] for block in response.json()["blocks"]}, {0})
+
+    def test_text_layer_pdf_can_be_reviewed_and_exported_with_a_local_edit(self):
+        client = TestClient(app)
+        upload = {"file": ("source.pdf", sample(".pdf"))}
+        info = client.post("/document-preview", files=upload).json()
+        self.assertEqual((info["text_pages"], info["pages"]), (1, 1))
+        self.assertIn("готов к проверке", info["analysis_note"])
+
+        review = client.post("/review", files=upload, data={"analysis_mode": "local"})
+        self.assertEqual(review.status_code, 200)
+        job = review.json()
+        finding, = job["findings"]
+        rewrite = client.post(f'/rewrite/{job["token"]}', json={"ids": [finding["id"]]})
+        self.assertEqual(rewrite.status_code, 200)
+        proposal = rewrite.json()
+        change, = proposal["changes"]
+        result = client.post(f'/export/{proposal["token"]}', json={"ids": [change["id"]]})
+        self.assertEqual(result.status_code, 200)
+        self.assertIn("edited.pdf", result.headers["content-disposition"])
+        with pymupdf.open(stream=result.content) as edited:
+            self.assertEqual(edited[0].get_text().strip(), "На мероприятии покажут станок.")
 
     def test_html_preview_preserves_style_and_is_scoped_to_uploader(self):
         client = TestClient(app)
