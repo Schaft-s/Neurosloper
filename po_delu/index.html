@@ -34,10 +34,11 @@
 <div id="text-pane"><label class="sr" for="draft">Текст черновика</label><textarea id="draft" name="text" placeholder="Вставьте текст письма, отчёта или другого черновика…" spellcheck="true"></textarea>
 <div class="under"><label>Формат <select name="format"><option value="txt">Текст</option><option value="md">Markdown</option><option value="html">HTML</option></select></label><span id="count">0 символов</span></div></div>
 <div id="file-pane" hidden>
+<p class="upload-note" id="pdf-upload-note"><strong>Для PDF нужен текстовый слой.</strong> Перед загрузкой попробуйте выделить и скопировать фразу. Если страница целиком картинка, сначала распознайте текст (OCR).</p>
 <label class="file-label" id="file-drop" for="source-file">
-<input class="sr" type="file" name="file" id="source-file" accept=".txt,.md,.html,.htm,.docx,.pptx,.pdf" aria-label="Файл для проверки" aria-describedby="file-types">
+<input class="sr" type="file" name="file" id="source-file" accept=".txt,.md,.html,.htm,.docx,.pptx,.pdf" aria-label="Файл для проверки" aria-describedby="file-types pdf-upload-note">
 <span class="upload-icon" aria-hidden="true"><span class="ui-icon icon-upload"></span></span>
-<span class="upload-copy"><strong id="file-title">Перетащите файл сюда</strong><small id="file-types">DOCX, PDF с текстовым слоем, PPTX, HTML, Markdown и TXT · до 10 МБ</small></span>
+<span class="upload-copy"><strong id="file-title">Перетащите файл сюда</strong><small id="file-types">DOCX, PDF, PPTX, HTML, HTM, MD, TXT · до 10 МБ</small></span>
 <span class="upload-action" id="file-action" aria-hidden="true">Выбрать файл</span>
 </label>
 <p id="file-status" class="hint" role="status"></p>

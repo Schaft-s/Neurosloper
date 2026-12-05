@@ -367,6 +367,16 @@ textarea::placeholder { color: var(--muted); }
 .under label { display: flex; align-items: center; gap: 8px; margin: 0; }
 .under select { width: auto; margin: 0; }
 .under label, .under span, small, .hint { color: var(--muted); font-size: 13px; }
+.upload-note {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid #efd8a6;
+  border-radius: 10px;
+  background: #fff7e4;
+  color: #694612;
+  font-size: 13px;
+  line-height: 1.45;
+}
 .file-label {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
