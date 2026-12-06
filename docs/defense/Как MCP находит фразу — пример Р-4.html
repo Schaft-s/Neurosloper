@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Почему детектор отметил «следующую главу истории Р-4» · Нейрослопер</title>
+<style>
+:root{color-scheme:light;--ink:#202e2a;--muted:#455b52;--accent:#275b4d;--line:#c7d3ca;--paper:#fffefa;--gold:#ffe39a;--sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;--serif:"PT Serif",Georgia,"Times New Roman",serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 var(--sans)}
+main{width:min(100% - 48px,780px);margin:0 auto;padding:44px 0}
+header{border-top:4px solid var(--accent);padding-top:14px}
+.byline,figcaption{font-size:.86rem;color:var(--muted);font-weight:600;letter-spacing:.015em}
+h1,h2{font-family:var(--serif);font-weight:600;line-height:1.12;letter-spacing:-.03em;text-wrap:balance}
+h1{font-size:clamp(2.2rem,5.6vw,3.6rem);margin:20px 0 17px}
+h2{font-size:clamp(1.55rem,3.2vw,2rem);margin:0 0 13px}
+p{margin:9px 0 12px}
+.lead{font-size:1.12rem;line-height:1.5}
+section{margin-top:30px}
+figure{margin:15px 0 13px;padding:15px 20px 17px;background:#f3f5ef;border-left:3px solid var(--accent)}
+blockquote{margin:6px 0 0;font:1.26rem/1.55 var(--serif)}
+mark{background:var(--gold);color:var(--ink);box-decoration-break:clone;-webkit-box-decoration-break:clone}
+code,pre{font-family:var(--mono)}
+code{font-size:.89em;overflow-wrap:anywhere}
+dl{margin:15px 0;border-bottom:1px solid var(--line)}
+.op{display:grid;grid-template-columns:132px 1fr;gap:14px;border-top:1px solid var(--line);padding:11px 0}
+dt{color:var(--accent);font-weight:700}dd{margin:0}
+.result{display:inline-block;margin-top:4px;color:var(--accent)}
+.proposal{background:#faf5e9;border-left-color:#bc8a36}
+.repeat{text-decoration:underline;text-decoration-thickness:2px;text-decoration-color:#b17c26;text-underline-offset:3px}
+footer{margin-top:25px;border-top:1px solid var(--line);padding-top:14px}
+details summary{cursor:pointer;color:var(--accent);font-weight:650}
+summary:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+.trace-note,.sources{font-size:.9rem;color:var(--muted)}
+.trace h3{font-size:1rem;margin:15px 0 5px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eff3ee;padding:12px 16px;line-height:1.45;font-size:.82rem}
+a{color:var(--accent);text-underline-offset:3px}
+.sources{margin:16px 0 0}.sources a{display:inline-block;margin:0 .8em .3em 0}
+@media(max-width:560px){main{width:calc(100% - 36px);padding:24px 0}body{font-size:16px}.op{grid-template-columns:1fr;gap:2px}figure{padding:12px 14px}blockquote{font-size:1.16rem}}
+@media print{@page{size:A4;margin:14mm 17mm}body{font-size:10pt;color:#17231d}main{width:100%;padding:0}header{padding-top:6px}h1{font-size:24pt;margin:8px 0}h2{font-size:16pt;margin:0 0 5px}.lead{font-size:11pt}section{margin-top:12px}figure{margin:7px 0;padding:6px 12px}blockquote{font-size:12pt}.op{padding:5px 0}.byline,figcaption,.sources{font-size:8.5pt}footer{margin-top:12px;padding-top:4px}details{display:none}figure,.op{break-inside:avoid}h2{break-after:avoid}mark{font-weight:bold}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style>
+</head>
+<body><main>
+<header>
+<div class="byline">Нейрослопер · MCP и архитектура</div>
+<h1>Почему детектор отметил «следующую главу истории Р-4»</h1>
+<p class="lead">Модель получает текст и задачу читателя. В записке Р-4 сменщику важно понять, что уже проверили и при каком условии можно продолжать работу. Повод отметить фразу возникает, когда её формулировка подсказывает вывод, для которого в записке пока нет оснований.</p>
+</header>
+<section aria-labelledby="what">
+<h2 id="what">Что сменщик узнаёт из абзаца</h2>
+<figure>
+<figcaption>Исходная записка, раздел «Что проверили», строка 7</figcaption>
+<blockquote id="original">Оператор поставил запасной рулон. Первые 20 этикеток вышли ровно. <mark>Сейчас мы <span class="repeat">пишем следующую главу истории Р-4</span> — готовим длинный контрольный прогон.</mark></blockquote>
+</figure>
+<p>Первое предложение называет действие оператора — он заменил рулон. Второе сообщает результат и его предел — ровно вышли первые <strong>20 этикеток</strong>. По ним ещё рано судить о всей партии. Ниже в записке сменщику поручено напечатать ещё 150 этикеток и сверить край подложки с риской. До конца проверки заказ остаётся на паузе.</p>
+<p>В третьем предложении соседствуют образ и факт. <strong>«Пишем следующую главу»</strong> звучит так, будто линия уже перешла к новому этапу. После тире оператор уточняет, что ещё только <em>готовит</em> контрольный прогон. Детектор выделил всё предложение. Подчёркнут оборот, из-за которого возникло замечание.</p>
+</section>
+<section aria-labelledby="why">
+<h2 id="why">Как модель проверяет свою догадку</h2>
+<p>При поиске по смыслу модель заметила, что под заголовком «Что проверили» результат испытания сменяется планом. Первые две фразы сообщают о том, что <em>уже сделали и увидели</em>. Третья звучит как итог пробы, хотя после тире оператор говорит о том, что <em>ещё предстоит сделать</em>. Поиск по инструкции «Слопотрона» выделил то же предложение по другой причине — переход к обычной проверке описан как «следующая глава истории».</p>
+<p><strong>У метафоры есть возможное оправдание.</strong> Она могла бы помочь сменщику перейти от результата короткой пробы к плану длинной. Это легко проверить на самом предложении. Прочитайте только «Готовим длинный контрольный прогон». Сменщик по-прежнему понимает, что ему предстоит. Теперь прочитайте предыдущее предложение без слов «первые 20». Получится «Этикетки вышли ровно». Сразу теряется важная деталь — сколько этикеток успели проверить.</p>
+<p><strong>Что отметила Qwen.</strong> При повторном чтении Qwen допустила, что метафора связывает короткую пробу с длинной. В протоколе Qwen описала проблему словами «подмена решения метафорой». Слова «пишем следующую главу» дают сменщику повод решить, что короткой пробы уже достаточно для продолжения заказа. В поручении для сменщика есть прямое указание — «До конца проверки заказ № 417 остаётся на паузе». Qwen вернула <code>flag</code> — показать автору именно это расхождение.</p>
+</section>
+<section aria-labelledby="where">
+<h2 id="where">Как цитата попадает в подсветку</h2>
+<p>Мы повторили привязку на той же записке. Через MCP инструмент <code>read_blocks</code> вернул блок <code>"3"</code> — строку 7 исходника. В <code>locate_finding</code> передали ID блока, цитату и обоснование. Сервер нашёл одно точное совпадение и вернул <code>start=66, end=147</code>. Это выделенный выше текст от «Сейчас» до точки после «прогон» включительно.</p>
+</section>
+<section aria-labelledby="decision">
+<h2 id="decision">Почему замену отклонили</h2>
+<figure class="proposal"><figcaption>Предложение Qwen для выделенного фрагмента</figcaption>
+<blockquote id="proposal">Готовим длинный контрольный прогон — <span class="repeat">следующую главу истории Р-4</span>.</blockquote></figure>
+<p>Qwen поставила действие в начало. <code>check_patch</code> пропустил вариант — первые два предложения сохранились, правка уложилась в выделенный фрагмент. <strong>При редакторской сверке замену отклонили.</strong> В конце предложения тот же предстоящий прогон по-прежнему назван «следующей главой истории Р-4».</p>
+</section>
+<footer>
+<details><summary>Посмотреть аргументы и ответы MCP</summary>
+<p class="trace-note">Ниже журнал локального повтора. Цитату и замену взяли из протокола от 25 ноября 2026 года. Решение редактора записано в поле <code>editorial_note</code> этого протокола.</p>
+<div class="trace"><h3><code>read_blocks</code></h3><pre>{
+  &quot;args&quot;: {
+    &quot;start&quot;: 3,
+    &quot;count&quot;: 1
+  },
+  &quot;result&quot;: {
+    &quot;total&quot;: 7,
+    &quot;blocks&quot;: [
+      {
+        &quot;id&quot;: &quot;3&quot;,
+        &quot;label&quot;: &quot;Строка 7&quot;,
+        &quot;text&quot;: &quot;Оператор поставил запасной рулон. Первые 20 этикеток вышли ровно. Сейчас мы пишем следующую главу истории Р-4 — готовим длинный контрольный прогон.&quot;,
+        &quot;edit&quot;: true,
+        &quot;prefix&quot;: &quot;&quot;
+      }
+    ],
+    &quot;visited&quot;: [
+      &quot;3&quot;
+    ]
+  }
+}</pre>
+<h3><code>locate_finding</code></h3><pre>{
+  &quot;args&quot;: {
+    &quot;block_id&quot;: &quot;3&quot;,
+    &quot;quote&quot;: &quot;Сейчас мы пишем следующую главу истории Р-4 — готовим длинный контрольный прогон.&quot;,
+    &quot;pattern&quot;: &quot;Метафора о следующей главе истории линии.&quot;,
+    &quot;effect&quot;: &quot;Сменщику нужно понять, какой прогон ещё предстоит.&quot;,
+    &quot;normal_explanation&quot;: &quot;В записке перечисляют этапы проверки. Следующий этап уже назван во второй части предложения.&quot;
+  },
+  &quot;result&quot;: {
+    &quot;accepted&quot;: true,
+    &quot;block_id&quot;: &quot;3&quot;,
+    &quot;quote&quot;: &quot;Сейчас мы пишем следующую главу истории Р-4 — готовим длинный контрольный прогон.&quot;,
+    &quot;start&quot;: 66,
+    &quot;end&quot;: 147,
+    &quot;pattern&quot;: &quot;Метафора о следующей главе истории линии.&quot;,
+    &quot;effect&quot;: &quot;Сменщику нужно понять, какой прогон ещё предстоит.&quot;,
+    &quot;normal&quot;: &quot;В записке перечисляют этапы проверки. Следующий этап уже назван во второй части предложения.&quot;,
+    &quot;related_ids&quot;: [],
+    &quot;decision&quot;: &quot;flag&quot;
+  }
+}</pre>
+<h3><code>check_patch</code></h3><pre>{
+  &quot;args&quot;: {
+    &quot;block_id&quot;: &quot;3&quot;,
+    &quot;before&quot;: &quot;Оператор поставил запасной рулон. Первые 20 этикеток вышли ровно. Сейчас мы пишем следующую главу истории Р-4 — готовим длинный контрольный прогон.&quot;,
+    &quot;after&quot;: &quot;Оператор поставил запасной рулон. Первые 20 этикеток вышли ровно. Готовим длинный контрольный прогон — следующую главу истории Р-4.&quot;,
+    &quot;reason&quot;: &quot;Действие перенесено в начало предложения.&quot;
+  },
+  &quot;result&quot;: {
+    &quot;accepted&quot;: true,
+    &quot;reason&quot;: &quot;Действие перенесено в начало предложения.&quot;,
+    &quot;block_id&quot;: &quot;3&quot;
+  }
+}</pre></div>
+</details>
+<p class="sources"><a href="https://github.com/Schaft-s/Neurosloper/blob/7148e086111a64f21ada65f84b579d1f987e38a1/po_delu/examples/showcase/etiketki.md#L7">Исходная записка</a> <a href="https://github.com/Schaft-s/Neurosloper/blob/7148e086111a64f21ada65f84b579d1f987e38a1/evaluation/v2/showcase_run/etiketki-release.json">Результаты поиска и обоснование Qwen</a> <a href="https://github.com/Schaft-s/Neurosloper/blob/7148e086111a64f21ada65f84b579d1f987e38a1/po_delu/examples/showcase/reviews/etiketki.json">Решение по замене</a> <a href="https://github.com/Schaft-s/Neurosloper/blob/7148e086111a64f21ada65f84b579d1f987e38a1/po_delu/document_tools.py">Код MCP</a></p>
+</footer>
+</main></body></html>
